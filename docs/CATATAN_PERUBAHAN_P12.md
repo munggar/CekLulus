@@ -1,0 +1,20 @@
+# Catatan Perubahan — CekLulus Pertemuan 12
+
+## Perubahan source code pada branch perbaikan
+
+- **BUG-01:** sanitasi allowlist untuk HTML keluaran Lulu; pesan mahasiswa dirender sebagai teks; escape nilai dinamis pada sapaan, pencarian, daftar risiko, dan nama mata kuliah yang ditandai laporan.
+- **BUG-02:** peluang lulus dihitung dengan simulasi berurutan sampai batas 8 semester; peluang batas maksimum dihitung sampai aturan masa studi yang dikonfigurasi.
+- **BUG-03:** bulan/tahun kelulusan diturunkan dari semester dan tahun angkatan. Bila angkatan tidak ada, aplikasi tidak menebak tanggal.
+- **BUG-04:** endpoint parsing KHS dilindungi sesi mahasiswa, menerima PDF, menghapus berkas sementara di blok finally, dan tidak mengembalikan pesan galat internal.
+- **BUG-05:** parser hanya menerima nilai huruf sebagai token terpisah, mengabaikan baris tanpa nilai valid, membersihkan kode 8 digit dan kolom angka mutu.
+- **BUG-06:** IPK dan SKS unik memakai nilai terbaik per course key; IPS tiap semester tetap menggunakan seluruh catatan pada semester tersebut.
+- **BUG-07:** pembatasan percobaan login/daftar, CORS same-origin sebagai default, header keamanan, token 8 jam, dan penyimpanan token di sessionStorage.
+- **BUG-08:** service worker cache v11 dengan network-first untuk aset aplikasi dan cache sebagai fallback offline.
+- **BUG-09:** versi Tailwind/Tesseract/SheetJS dipatok; PDF.js dipertahankan pada build UMD 3.11.174 karena aplikasi menggunakan global pdfjsLib. SRI dan self-hosting belum selesai dan tetap menjadi backlog.
+- **BUG-10:** label notifikasi, progres akademik, predikat, cetak PDF dan berbagi ringkasan disesuaikan dengan tindakan aktual.
+- **BUG-11:** file ZIP lama dan lockfile akar yang tidak memiliki package.json perlu dibersihkan setelah diverifikasi pada root repository.
+- **BUG-12:** ditambahkan tes regresi untuk parser dan kebijakan IPK retake; integrasi ke workflow CI.
+
+## Batas verifikasi
+
+Pemeriksaan kode dan tes otomatis tidak menggantikan pengujian browser, PDF/OCR nyata, layanan Groq, database PostgreSQL/Render, responsivitas 375×667, maupun screenshot sebelum-sesudah. Status setiap uji harus berdasarkan hasil nyata. Aplikasi tidak dinyatakan 100% bebas bug.
