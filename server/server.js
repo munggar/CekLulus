@@ -218,20 +218,43 @@ app.use((req,res,next)=>{
 });
 app.use(express.json({limit:'10mb'}));
 
-const authRateBuckets=new Map();
-function authRateLimit(req,res,next){
- const now=Date.now(),key=String(req.ip||req.socket.remoteAddress||'unknown');
- let bucket=authRateBuckets.get(key);
- if(!bucket||bucket.resetAt<=now)bucket={count:0,resetAt:now+15*60*1000};
- if(bucket.count>=15){
-  res.setHeader('Retry-After',String(Math.ceil((bucket.resetAt-now)/1000)));
-  return res.status(429).json({error:'Terlalu banyak percobaan masuk/daftar. Coba kembali setelah 15 menit.'});
- }
- bucket.count++;authRateBuckets.set(key,bucket);
- if(authRateBuckets.size>5000){
-  for(const [entry,value] of authRateBuckets)if(value.resetAt<=now)authRateBuckets.delete(entry);
- }
- return next();
+const AUTH_RATE_LIMIT=15;
+const AUTH_RATE_WINDOW_MS=15*60*1000;
+async function authRateLimit(req,res,next){
+ const now=Date.now();
+ const ip=String(req.ip||req.socket.remoteAddress||'unknown');
+ // Store only a keyed HMAC of the client address; the counter lives in PostgreSQL
+ // so all Render instances sharing DATABASE_URL enforce the same window.
+ const bucketKey=crypto.createHmac('sha256',process.env.AUTH_TOKEN_SECRET)
+  .update(String(req.path)+'|'+ip).digest('hex');
+ try{
+  const result=await pool.query(`
+   INSERT INTO auth_rate_limits (bucket_key,window_started_ms,request_count)
+   VALUES ($1,$2,1)
+   ON CONFLICT (bucket_key) DO UPDATE SET
+    window_started_ms=CASE
+     WHEN auth_rate_limits.window_started_ms <= $2 - $3 THEN $2
+     ELSE auth_rate_limits.window_started_ms
+    END,
+    request_count=CASE
+     WHEN auth_rate_limits.window_started_ms <= $2 - $3 THEN 1
+     ELSE auth_rate_limits.request_count + 1
+    END
+   RETURNING request_count,window_started_ms
+  `,[bucketKey,now,AUTH_RATE_WINDOW_MS]);
+  const count=Number(result.rows[0]?.request_count||0);
+  const windowStarted=Number(result.rows[0]?.window_started_ms||now);
+  if(count>AUTH_RATE_LIMIT){
+   res.setHeader('Retry-After',String(Math.max(1,Math.ceil((windowStarted+AUTH_RATE_WINDOW_MS-now)/1000))));
+   return res.status(429).json({error:'Terlalu banyak percobaan masuk/daftar dari jaringan ini. Coba kembali setelah 15 menit.'});
+  }
+  if(count===1){
+   await pool.query('DELETE FROM auth_rate_limits WHERE window_started_ms < $1',[now-AUTH_RATE_WINDOW_MS*8]).catch(cleanupError=>{
+    console.warn('Auth rate-limit cleanup failed.',cleanupError.message);
+   });
+  }
+  return next();
+ }catch(error){return next(error)}
 }
 
 function initialStudentData() {
@@ -249,14 +272,22 @@ async function passwordHash(password, salt = crypto.randomBytes(16).toString('he
   return { salt, hash: hash.toString('hex') };
 }
 
-function issueToken(user) {
+async function issueToken(user) {
   const now = Math.floor(Date.now() / 1000);
+  const expiresAt = Date.now() + 60 * 60 * 8 * 1000;
+  const jti = crypto.randomUUID();
   const payload = Buffer.from(JSON.stringify({
     sub: user.id,
+    jti,
     iat: now,
-    exp: now + 60 * 60 * 8
+    exp: Math.floor(expiresAt / 1000)
   })).toString('base64url');
   const signature = crypto.createHmac('sha256', process.env.AUTH_TOKEN_SECRET).update(payload).digest('base64url');
+  await pool.query('DELETE FROM auth_sessions WHERE expires_at_ms <= $1', [Date.now()]);
+  await pool.query(
+    'INSERT INTO auth_sessions (session_id, user_id, expires_at_ms) VALUES ($1, $2, $3)',
+    [jti, user.id, expiresAt]
+  );
   return `${payload}.${signature}`;
 }
 
@@ -273,7 +304,7 @@ function readToken(token) {
   if (actual.length !== expected.length || !crypto.timingSafeEqual(actual, expected)) return null;
   try {
     const value = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
-    return value.exp > Math.floor(Date.now() / 1000) ? value : null;
+    return value.sub && value.jti && value.exp > Math.floor(Date.now() / 1000) ? value : null;
   } catch {
     return null;
   }
@@ -288,12 +319,22 @@ async function authRequired(req, res, next) {
   const payload = readToken(token);
   if (!payload) return res.status(401).json({ error: 'Sesi tidak valid atau sudah berakhir. Silakan masuk kembali.' });
   try {
-    const result = await pool.query(
-      'SELECT id, name, prodi, angkatan, role, guest FROM users WHERE id = $1',
-      [payload.sub]
-    );
-    if (!result.rowCount) return res.status(401).json({ error: 'Akun tidak ditemukan. Silakan masuk kembali.' });
+    const [result, session] = await Promise.all([
+      pool.query(
+        'SELECT id, name, prodi, angkatan, role, guest FROM users WHERE id = $1',
+        [payload.sub]
+      ),
+      pool.query(
+        'SELECT session_id FROM auth_sessions WHERE session_id = $1 AND user_id = $2 AND expires_at_ms > $3',
+        [payload.jti, payload.sub, Date.now()]
+      )
+    ]);
+    if (!result.rowCount || !session.rowCount) {
+      return res.status(401).json({ error: 'Sesi tidak valid, telah dicabut, atau sudah berakhir. Silakan masuk kembali.' });
+    }
     req.user = result.rows[0];
+    req.authPayload = payload;
+    req.authToken = token;
     return next();
   } catch (error) {
     return next(error);
@@ -311,7 +352,7 @@ async function authResponse(user) {
     pool.query("SELECT value FROM app_settings WHERE key = 'study_rules'")
   ]);
   return {
-    token: issueToken(user),
+    token: token || await issueToken(user),
     user: publicUser(user),
     data: data.rows[0]?.state || initialStudentData(),
     settings: settings.rows[0]?.value || DEFAULT_SETTINGS
@@ -344,6 +385,18 @@ async function initializeDatabase() {
       key TEXT PRIMARY KEY,
       value JSONB NOT NULL,
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE TABLE IF NOT EXISTS auth_sessions (
+      session_id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      expires_at_ms BIGINT NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS auth_sessions_user_id_idx ON auth_sessions (user_id);
+    CREATE TABLE IF NOT EXISTS auth_rate_limits (
+      bucket_key TEXT PRIMARY KEY,
+      window_started_ms BIGINT NOT NULL,
+      request_count INTEGER NOT NULL
     );
   `);
   await pool.query('ALTER TABLE users ADD COLUMN IF NOT EXISTS angkatan INTEGER');
@@ -475,9 +528,21 @@ app.post('/api/auth/login', authRateLimit, async (req, res, next) => {
 app.post('/api/auth/guest', (req, res) => {
   return res.status(410).json({ error: 'Mode tamu dengan data contoh sudah dinonaktifkan. Silakan daftar atau masuk dengan akun terdaftar.' });
 });
+app.post('/api/auth/logout', authRequired, async (req, res, next) => {
+  try {
+    await pool.query(
+      'DELETE FROM auth_sessions WHERE session_id = $1 AND user_id = $2',
+      [req.authPayload.jti, req.user.id]
+    );
+    return res.json({ ok: true, message: 'Sesi berhasil dicabut.' });
+  } catch (error) {
+    return next(error);
+  }
+});
+
 app.get('/api/auth/me', authRequired, async (req, res, next) => {
   try {
-    return res.json(await authResponse(req.user));
+    return res.json(await authResponse(req.user, req.authToken));
   } catch (error) {
     return next(error);
   }
@@ -683,7 +748,9 @@ app.get('/api/health', (req, res) => {
     service: 'ceklulus-ai-backend',
     persistentDatabaseConfigured: Boolean(process.env.DATABASE_URL) && process.env.USE_PG_MEM === 'false',
     aiConfigured: Boolean(groq),
-    authConfigured: Boolean(process.env.AUTH_TOKEN_SECRET && process.env.AUTH_TOKEN_SECRET.length >= 32)
+    authConfigured: Boolean(process.env.AUTH_TOKEN_SECRET && process.env.AUTH_TOKEN_SECRET.length >= 32),
+    authSessionStore: 'database',
+    authRateLimitStore: process.env.DATABASE_URL && process.env.USE_PG_MEM === 'false' ? 'shared-database' : 'development-memory-database'
   });
 });
 

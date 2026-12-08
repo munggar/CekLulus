@@ -1205,7 +1205,19 @@ async function doAuth(){
 }
 function forgot(){modal(`<b class="text-xl">Lupa kata sandi</b><p class="text-sm text-ov mt-2">Akun dan data akademik tersimpan di database. Hubungi administrator aplikasi untuk meminta pengaturan ulang kata sandi.</p><button onclick="closeM()" class="w-full mt-4 bg-p text-white rounded-xl py-3 font-bold">Tutup</button>`)}
 function profile(){modal(`<div class="flex items-center gap-3"><div class="w-14 h-14 rounded-full bg-sec text-p text-2xl font-bold grid place-items-center">${escapeHTML(NAME[0])}</div><div><b class="text-lg">${escapeHTML(USER.name)}</b><div class="text-xs text-ov">${USER.role==='admin'?'Role: Admin':'Role: Mahasiswa'}${USER.guest?' · Mode tamu':' · '+escapeHTML(USER.id||'')}${USER.prodi?'<br>'+escapeHTML(USER.prodi):''}${USER.angkatan?'<br>Angkatan: '+escapeHTML(USER.angkatan):''}</div></div></div><button onclick="logout()" class="w-full mt-5 bg-p text-white rounded-xl py-3 font-bold">${ic('logout')} Keluar</button><button onclick="closeM()" class="w-full mt-2 bg-sc rounded-xl py-3 font-bold">Tutup</button>`)}
-function logout(){try{localStorage.removeItem('ceklulus_token');sessionStorage.removeItem('ceklulus_token')}catch(error){console.error('Gagal membersihkan kredensial sesi.',error)}AUTH_TOKEN='';USER=null;CURRICULUM=[];CURRICULUM_META=null;role='student';mode='login';st=seed();closeM();boot()}
+async function logout(){
+ try{
+  if(AUTH_TOKEN)await api('/api/auth/logout',{method:'POST'});
+ }catch(error){
+  console.error('Sesi server tidak berhasil dicabut.',error);
+  toast('Tidak dapat menghubungi server untuk mencabut sesi.');
+ }finally{
+  try{localStorage.removeItem('ceklulus_token');sessionStorage.removeItem('ceklulus_token')}
+  catch(error){console.warn('Gagal membersihkan kredensial sesi browser.',error)}
+  AUTH_TOKEN='';USER=null;CURRICULUM=[];CURRICULUM_META=null;
+  role='student';mode='login';st=seed();closeM();boot();
+ }
+}
 function boot(){if(!USER){shell(false);$('#auth').innerHTML=vAuth();return}role=USER.role;NAME=first(USER.name);shell(true);$('#av').textContent=NAME[0].toUpperCase();render()}
 async function restoreSession(){
  if(!AUTH_TOKEN)return boot();
