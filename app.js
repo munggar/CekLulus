@@ -300,7 +300,7 @@ function vRingkasan(){
   <div class="inline-block mt-3 bg-white/10 rounded-full px-4 py-1.5 text-sm font-semibold">${ic('trending_up')} ${a.ipk-prev.ipk>=0?'+':''}${f(a.ipk-prev.ipk)} semester ini</div></div>
  <button onclick="upModal()" class="w-full mt-4 bg-p text-white rounded-2xl py-4 font-bold">${ic('upload_file')} Tambah KHS</button>
  <div class="grid grid-cols-2 gap-3 mt-3">
-  <div class="rounded-2xl bg-sec p-4"><div class="text-[10px] font-bold tracking-wider text-se">PROYEKSI SKENARIO SIMULASI</div><div class="text-3xl font-extrabold mt-2">${P.pOn}%</div><div class="h-1.5 rounded bg-white/60 mt-2"><div class="h-full rounded bg-p" style="width:${P.pOn}%"></div></div><div class="text-xs mt-2 text-se">Selesai di Semester ${P.semLeft}</div></div>
+  <div class="rounded-2xl bg-sec p-4"><div class="text-[10px] font-bold tracking-wider text-se">PELUANG LULUS TEPAT WAKTU (≤${Math.min(8,Number(CFG.maxSem)||14)} SEMESTER)</div><div class="text-3xl font-extrabold mt-2">${P.pOn}%</div><div class="h-1.5 rounded bg-white/60 mt-2"><div class="h-full rounded bg-p" style="width:${P.pOn}%"></div></div><div class="text-xs mt-2 text-se">Selesai di Semester ${P.semLeft}</div></div>
   <div class="rounded-2xl bg-sc p-4"><div class="text-[10px] font-bold tracking-wider text-ov">MAKS. BATAS</div><div class="text-3xl font-extrabold mt-2">${P.pMax}%</div><div class="text-xs mt-4 text-ov">Batas ${CFG.maxSem} semester ${P.pMax>90?'aman':'perlu dijaga'}</div></div>
   <div class="rounded-2xl ${result[1]} p-4"><div class="text-[10px] font-bold tracking-wider">STATUS KHS SEMESTER ${n||'-'}</div><div class="text-2xl font-extrabold mt-2">${result[0]}</div><div class="text-xs mt-2">${last?failed.length?failed.length+' mata kuliah di bawah C':'Semua '+last.c.length+' mata kuliah lulus (nilai ≥ C)':'Belum ada data KHS'}</div></div>
   <div class="rounded-2xl bg-sc p-4"><div class="text-[10px] font-bold tracking-wider text-ov">SKS TOTAL</div><div class="text-3xl font-extrabold mt-2">${a.sks}<span class="text-sm font-normal text-ov"> / ${CFG.total}</span></div><div class="text-xs mt-2 text-ov">Kurang ${Math.max(0,CFG.total-a.sks)} SKS lagi</div></div></div>
@@ -345,7 +345,7 @@ function vSimulasi(){
  <h1 class="mt-3 break-words text-2xl font-extrabold leading-tight text-p sm:text-[30px]">Simulasi Prediktor IPK & Kelulusan</h1><p class="text-sm text-ov mt-2">Atur rencana SKS dan target nilai semester mendatang untuk melihat estimasi waktu lulus dan IPK akhirmu.</p>
  <div class="flex justify-between mt-5 text-[11px] font-bold tracking-wider text-ov"><span>PILIHAN JALUR REKOMENDASI</span><button onclick="setS(${cards[1][2]===8?20:20},3.5,false)" class="text-se">${ic('touch_app')} Ketuk skenario</button></div>
  <div class="flex gap-3 overflow-x-auto mt-2 pb-1">${cards.map((c,i)=>`<button onclick="setS(${i?20:24},${i?3.5:3.75},false)" class="shrink-0 w-64 text-left rounded-2xl p-4 ${i?'bg-sec':'bg-sc'}"><span class="text-[10px] font-bold rounded-full px-2.5 py-1 ${c[1]}">${c[0]}</span><div class="text-2xl font-extrabold mt-3">${c[2]} Semester</div><div class="text-xs text-ov mt-1 h-8">${c[3]}</div><div class="bg-white/70 rounded-lg px-3 py-2 mt-3 flex justify-between text-xs font-bold"><span>PROBABILITAS</span><span>${c[4]}%</span></div></button>`).join('')}</div>
- <div class="bg-white rounded-3xl p-5 mt-4 shadow-sm"><div class="flex justify-between items-center"><div class="font-bold text-lg">${ic('tune')} Parameter Studi<div class="text-xs font-normal text-ov">Semester ${n} ${n%2?'Ganjil':'Genap'} 2026/2027</div></div><button onclick="setS(20,3.5,false)" class="text-se font-semibold text-sm">${ic('refresh')} Reset</button></div>
+ <div class="bg-white rounded-3xl p-5 mt-4 shadow-sm"><div class="flex justify-between items-center"><div class="font-bold text-lg">${ic('tune')} Parameter Studi<div class="text-xs font-normal text-ov">${academicTermForSemester(n,USER?.angkatan)||('Semester '+n+' · tahun angkatan belum diisi')}</div></div><button onclick="setS(20,3.5,false)" class="text-se font-semibold text-sm">${ic('refresh')} Reset</button></div>
  <div class="flex justify-between items-center mt-5"><b class="text-sm">Beban SKS Semester ${n}</b><span class="bg-sc rounded-xl px-3 py-1.5 font-extrabold text-lg">${s.sks} <small class="text-xs">SKS</small></span></div>
  <input type="range" min="12" max="24" step="1" value="${s.sks}" oninput="st.sim.sks=+this.value;upd()"><div class="flex justify-between text-[11px] font-semibold text-ov"><span>12 (Min)</span><span>18 (Standar)</span><span>24 (Maks)</span></div>
  <div class="flex justify-between items-center mt-5"><b class="text-sm">Target Indeks Prestasi (IPS)</b><span class="bg-sc rounded-xl px-4 py-1.5 font-extrabold text-lg">${f(s.ips)}</span></div>
@@ -898,16 +898,21 @@ async function saveKHS(){
 // ---------- render ----------
 const TABS=[['chat','auto_awesome','LULU AI'],['ringkasan','dashboard','RINGKASAN'],['matkul','menu_book','MATA KULIAH'],['simulasi','calculate','SIMULASI'],['riwayat','history_edu','RIWAYAT']];
 function escapeHTML(value){return String(value??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]))}
-function renderUserText(value){return escapeHTML(value).replace(/\r?\n/g,'<br>')}
+function renderUserText(value){const text=String(value??'').replace(/&lt;/gi,'<').replace(/&gt;/gi,'>').replace(/&amp;/gi,'&');return escapeHTML(text).replace(/\r?\n/g,'<br>')}
 function sanitizeChatHTML(value){
  const template=document.createElement('template');
  template.innerHTML=String(value??'');
- const allowed=new Set(['DIV','SPAN','SMALL','P','B','STRONG','I','EM','UL','OL','LI','BR']);
+ const allowed=new Set(['DIV','SPAN','SMALL','P','B','STRONG','I','EM','UL','OL','LI','BR','BUTTON']);
+ const safeActions=new Set(["ask('Cek syarat skripsi')","ask('Hitung beban maksimal SKS')"]);
  const clean=parent=>{
   for(const node of [...parent.childNodes]){
    if(node.nodeType!==1){if(node.nodeType!==3)node.remove();continue;}
    if(!allowed.has(node.tagName)){node.replaceWith(document.createTextNode(node.textContent||''));continue;}
-   for(const attribute of [...node.attributes])if(attribute.name!=='class')node.removeAttribute(attribute.name);
+   for(const attribute of [...node.attributes]){
+    if(attribute.name==='class')continue;
+    if(node.tagName==='BUTTON'&&attribute.name==='onclick'&&safeActions.has(attribute.value))continue;
+    node.removeAttribute(attribute.name);
+   }
    clean(node);
   }
  };
@@ -1177,7 +1182,7 @@ function vAuth(){const reg=mode==='register',inp=(id,ic_,ph,t='text',x='')=>`<la
 
  <div class="space-y-3 mt-5">${reg?inp('a_name','person','Nama lengkap'):''}${inp('a_id','badge',role==='admin'?'ID admin':reg?'NIM':'NIM atau email','text','autocomplete="username"')}${reg?inp('a_prodi','apartment','Program studi (opsional)'):''}${reg?inp('a_angkatan','calendar_month','Tahun angkatan (opsional, mis. 2023)','number',`min="2000" max="${new Date().getFullYear()}" inputmode="numeric"`):''}${inp('a_pw','lock','Kata sandi','password','autocomplete="'+(reg?'new':'current')+'-password"')}${reg?inp('a_pw2','lock_reset','Ulangi kata sandi','password'):''}</div>
  ${authErr?`<div class="bg-erc text-ero rounded-xl px-4 py-3 text-sm mt-3">${ic('error')} ${authErr}</div>`:''}
- ${!reg?`<div class="flex justify-between items-center mt-4 text-sm"><label class="flex items-center gap-2"><input id="a_rem" type="checkbox" checked class="w-4 h-4 accent-[#002820]">Ingat sesi di perangkat ini</label><button onclick="forgot()" class="font-semibold text-se">Lupa sandi?</button></div>`:''}
+ ${!reg?`<div class="flex justify-between items-center mt-4 text-sm"><span class="text-xs text-ov">Sesi hanya aktif sementara di tab browser ini.</span><button onclick="forgot()" class="font-semibold text-se">Lupa sandi?</button></div>`:''}
  <button onclick="doAuth()" class="w-full mt-5 bg-p text-white rounded-2xl py-4 font-bold shadow-lg">${reg?'Daftar & Mulai':'Masuk'} ${ic('arrow_forward')}</button>
  
  <p class="text-center text-xs text-ov mt-6">${ic('verified_user').replace('class="ms"','class="ms" style="font-size:16px"')} Data akun dan akademik tersimpan aman di PostgreSQL.</p></div></div>`}
@@ -1199,7 +1204,7 @@ async function migrateLegacyAccount(id,password){
  localStorage.setItem('ceklulus_users',JSON.stringify(oldUsers.filter(user=>user.id!==oldUser.id)));
  return response;
 }
-function setUser(response,remember=true){
+function setUser(response){
  AUTH_TOKEN=response.token;
  try{
   localStorage.removeItem('ceklulus_token');sessionStorage.setItem('ceklulus_token',AUTH_TOKEN);
