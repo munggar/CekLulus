@@ -32,4 +32,4 @@
 
 ## 4. Sesi dan privasi
 
-Token sesi disimpan sementara di `sessionStorage`, bukan `localStorage`, dan berlaku maksimal 8 jam. Menutup tab atau membersihkan data sesi dapat mengharuskan pengguna masuk kembali. Jangan memakai perangkat umum tanpa logout. Aplikasi tetap memerlukan layanan backend dan database agar data akun tersimpan.
+Token sesi disimpan sementara di `sessionStorage`, bukan `localStorage`, berlaku maksimal 8 jam, dan diverifikasi terhadap sesi aktif di database pada setiap rute yang dilindungi. Tombol Keluar mengirim permintaan pencabutan sesi ke backend lalu membersihkan token browser. Menutup tab atau membersihkan data sesi dapat mengharuskan pengguna masuk kembali. Jangan memakai perangkat umum tanpa logout. Aplikasi memerlukan layanan backend dan database aktif agar autentikasi serta data akun berfungsi. Percobaan login/pendaftaran dibatasi hingga 15 permintaan per 15 menit per endpoint/IP; batas ini dapat memengaruhi banyak pengguna yang berbagi satu alamat jaringan.
