@@ -2,7 +2,8 @@ const G={'A+':4,A:4,'A-':3.75,'B+':3.25,B:3,'B-':2.75,'C+':2.25,C:2,'C-':1.75,D:
 const $=s=>document.querySelector(s),f=(x,d=2)=>Number(x).toFixed(d).replace('.',',');
 const seed=()=>({cfg:{total:144,maxSem:14,minIpk:2},sim:{sks:20,ips:3.5,sp:false},plan:null,chat:[],sems:[]});
 let st=seed();
-let AUTH_TOKEN=localStorage.getItem('ceklulus_token')||sessionStorage.getItem('ceklulus_token')||'';
+let AUTH_TOKEN='';
+try{AUTH_TOKEN=sessionStorage.getItem('ceklulus_token')||'';localStorage.removeItem('ceklulus_token')}catch(error){console.warn('Penyimpanan sesi browser tidak tersedia.',error)}
 const api=async(url,options={})=>{
  const headers={...(options.body?{'Content-Type':'application/json'}:{}),...(options.headers||{})};
  if(AUTH_TOKEN)headers.Authorization=`Bearer ${AUTH_TOKEN}`;
@@ -30,26 +31,68 @@ const saveCfg=async()=>{const previous={...CFG};try{const data=await api('/api/s
 let tab='chat',filter='all',q='',open=6,AI_PENDING=false;
 let CURRICULUM=[],CURRICULUM_META=null,CURRICULUM_DRAFT=null,CURRICULUM_DRAFT_INFO=null;
 // ---------- perhitungan ----------
-const sem=s=>{const k=s.c.reduce((a,c)=>a+c.sks,0),p=s.c.reduce((a,c)=>a+c.sks*G[c.g],0);return{sks:k,pts:p,ips:k?p/k:0}};
-const agg=(arr=st.sems)=>{let k=0,p=0;arr.forEach(s=>{const m=sem(s);k+=m.sks;p+=m.pts});return{sks:k,pts:p,ipk:k?p/k:0}};
-const risky=()=>st.sems.flatMap(s=>s.c.filter(c=>G[c.g]<2).map(c=>({...c,n:s.n})));
-const pred=i=>i>=3.5?'Pujian (Cum Laude)':i>=3?'Sangat Memuaskan':i>=2.5?'Memuaskan':'Cukup';
+const sem=s=>{const k=s.c.reduce((a,c)=>a+Number(c.sks||0),0),p=s.c.reduce((a,c)=>a+Number(c.sks||0)*(G[c.g]??0),0);return{sks:k,pts:p,ips:k?p/k:0}};
+const courseIdentity=c=>String(c?.curriculumCode||c?.code||normalizeCourseKey(c?.name)||String(c?.name||'').toLowerCase()).trim();
+const bestCourseAttempts=(arr=st.sems)=>{
+ const best=new Map();
+ for(const group of arr||[])for(const course of group?.c||[]){
+  const key=courseIdentity(course);if(!key)continue;
+  const score=G[course.g]??-1,prior=best.get(key),priorScore=prior?(G[prior.g]??-1):-1;
+  if(!prior||score>priorScore||(score===priorScore&&Number(group.n)>=Number(prior.n)))best.set(key,{...course,n:group.n});
+ }
+ return [...best.values()];
+};
+const agg=(arr=st.sems)=>{
+ const courses=bestCourseAttempts(arr),sks=courses.reduce((sum,c)=>sum+Number(c.sks||0),0),
+  pts=courses.reduce((sum,c)=>sum+Number(c.sks||0)*(G[c.g]??0),0),
+  attemptedSks=(arr||[]).reduce((sum,group)=>sum+(group?.c||[]).reduce((n,c)=>n+Number(c.sks||0),0),0);
+ return{sks,pts,ipk:sks?pts/sks:0,attemptedSks};
+};
+const risky=()=>bestCourseAttempts(st.sems).filter(c=>(G[c.g]??-1)<2);
+const pred=i=>i>=3.5?'Pujian (kandidat)':i>=3?'Sangat Memuaskan':i>=2.5?'Memuaskan':'Cukup';
 const cap=i=>i>=3?24:i>=2.5?21:18;
-const term=n=>{const y=2023+Math.floor((n-1)/2);return(n%2?'Ganjil':'Genap')+' '+y+'/'+(y+1)};
+const term=n=>academicTermForSemester(n,USER?.angkatan)||('Semester '+n+' (angkatan belum diisi)');
 const MON=['Januari','Februari','Maret','April','Mei','Juni','Juli','Agustus','September','Oktober','November','Desember'];
-const endOf=n=>{const m=(n-8)*6+6;const d=new Date(2027,m,1);return MON[d.getMonth()]+' '+d.getFullYear()};
+const endOf=(n,angkatan=USER?.angkatan)=>{
+ const semester=Number(n),cohort=Number(angkatan);
+ if(!Number.isInteger(semester)||semester<1||!Number.isInteger(cohort)||cohort<2000)return'Tahun angkatan belum diisi';
+ const startYear=cohort+Math.floor((semester-1)/2);
+ return MON[semester%2?0:6]+' '+(startYear+1);
+};
 const rnd=()=>{let u=0,v=0;while(!u)u=Math.random();while(!v)v=Math.random();return Math.sqrt(-2*Math.log(u))*Math.cos(2*Math.PI*v)};
 function project(sks,ips,sp,gain=0,rSks=0){
- const history=semesters(),a=agg(history),N=latestSem()+1,add=sks+(sp?6:0)-rSks,ipk=(a.pts+gain+add*ips)/(a.sks+add),rem=Math.max(0,CFG.total-a.sks-add);
- const semLeft=rem<=0?N:N+Math.ceil(rem/cap(ips));
- const ipsH=history.map(s=>sem(s).ips),recent=ipsH.slice(-3),mean=recent.length?recent.reduce((x,y)=>x+y,0)/recent.length:3.5,sd=ipsH.length?Math.max(.15,Math.sqrt(ipsH.reduce((x,y)=>x+(y-mean)**2,0)/ipsH.length)):.35;
- let ok=0,okMax=0,T=2000;
- for(let i=0;i<T;i++){const a7=Math.min(4,Math.max(0,ips+rnd()*sd*.6-.05)),a8=Math.min(4,Math.max(0,mean+rnd()*sd));
-  const fin=(a.pts+gain+add*a7)/(a.sks+add);
-  if(fin>=CFG.minIpk&&(rem<=0||rem<=cap(a7)))ok++;
-  const room=(CFG.maxSem-N)*cap(Math.min(a7,a8));if(fin>=CFG.minIpk&&rem<=room)okMax++}
- return{ipk,delta:ipk-a.ipk,rem,semLeft,onTime:semLeft<=8,when:endOf(semLeft),pOn:Math.round(ok/T*100),pMax:Math.round(okMax/T*100),acc:Math.min(96,70+history.length*4),done:a.sks+add}}
-const asd=()=>{for(const s of st.sems)for(const c of s.c)if(G[c.g]<2&&/Algoritma/.test(c.name))return c;return null};
+ const history=semesters(),a=agg(history),N=latestSem()+1,
+  add=Math.max(0,Number(sks||0)+(sp?6:0)-Number(rSks||0)),
+  projectedIps=Math.max(0,Math.min(4,Number(ips)||0)),
+  ipk=(a.pts+Number(gain||0)+add*projectedIps)/(a.sks+add||1),
+  rem=Math.max(0,CFG.total-a.sks-add),
+  semLeft=rem<=0?N:N+Math.ceil(rem/cap(projectedIps));
+ const ipsH=history.map(s=>sem(s).ips),recent=ipsH.slice(-3),
+  mean=recent.length?recent.reduce((x,y)=>x+y,0)/recent.length:3.5,
+  sd=ipsH.length?Math.max(.15,Math.sqrt(ipsH.reduce((x,y)=>x+(y-mean)**2,0)/ipsH.length)):.35;
+ let onTimeCount=0,maxTimeCount=0,T=2000;
+ const onTimeLimit=Math.min(8,Number(CFG.maxSem)||14),maxSem=Math.max(1,Number(CFG.maxSem)||14);
+ for(let i=0;i<T;i++){
+  const nextIps=Math.max(0,Math.min(4,projectedIps+rnd()*sd*.6-.05));
+  let credits=a.sks+add,points=a.pts+Number(gain||0)+add*nextIps,
+   remaining=Math.max(0,CFG.total-credits),finishSemester=remaining<=0?N:null;
+  for(let semester=N+1;remaining>0&&semester<=maxSem;semester++){
+   const futureIps=Math.max(0,Math.min(4,mean+rnd()*sd));
+   const taken=Math.min(remaining,cap(futureIps));
+   credits+=taken;points+=taken*futureIps;remaining-=taken;
+   if(remaining<=0){finishSemester=semester;break;}
+  }
+  const finalIpk=credits?points/credits:0;
+  if(finishSemester&&finalIpk>=CFG.minIpk){
+   if(finishSemester<=onTimeLimit)onTimeCount++;
+   if(finishSemester<=maxSem)maxTimeCount++;
+  }
+ }
+ return{ipk,delta:ipk-a.ipk,rem,semLeft,onTime:semLeft<=onTimeLimit&&ipk>=CFG.minIpk,
+  when:endOf(semLeft),pOn:Math.round(onTimeCount/T*100),pMax:Math.round(maxTimeCount/T*100),
+  acc:Math.min(96,70+history.length*4),done:a.sks+add};
+}
+const asd=()=>risky().find(c=>/Algoritma/i.test(c.name))||null;
 // ---------- util UI ----------
 const ic=n=>`<span class="ms">${n}</span>`;
 function toast(t){const e=$('#toast');e.textContent=t;e.classList.remove('hidden');clearTimeout(toast.t);toast.t=setTimeout(()=>e.classList.add('hidden'),2200)}
@@ -249,7 +292,7 @@ function vRingkasan(){
  const ips=history.map(s=>sem(s).ips),ik=history.map((_,i)=>agg(history.slice(0,i+1)).ipk),X=i=>20+i*(260/Math.max(1,history.length-1)),Y=v=>110-(v-2.5)/1.5*100,line=a=>a.map((v,i)=>`${X(i)},${Y(v)}`).join(' ');
  const R=80,C=2*Math.PI*R;
  return`<p class="mt-3 text-[11px] font-bold tracking-wider text-se uppercase">${ic('school')} ${history.length?'Ringkasan Studi · Semester '+n:'Ringkasan Studi · Belum ada KHS'}</p>
- <h1 class="text-[32px] leading-[38px] font-extrabold tracking-tight text-p mt-1">${history.length?'Halo, '+NAME+'. Kamu makin dekat.':'Halo, '+NAME+'. Unggah KHS untuk mulai.'}</h1>
+ <h1 class="text-[32px] leading-[38px] font-extrabold tracking-tight text-p mt-1">${history.length?'Halo, '+escapeHTML(NAME)+'. Kamu makin dekat.':'Halo, '+escapeHTML(NAME)+'. Unggah KHS untuk mulai.'}</h1>
  <p class="text-sm text-ov mt-1.5">${history.length?'Progresmu terlihat '+(a.ipk-prev.ipk>=0?'stabil':'menurun')+'. Satu langkah strategis semester depan bisa menjaga jalur lulus tepat waktu.':'Unggah KHS semester mana pun untuk melihat hasil semester tersebut.'}</p>
  <div class="mt-5 rounded-3xl bg-pc text-white p-6 text-center shadow-xl"><div class="relative w-52 h-52 mx-auto grid place-items-center">
   <svg viewBox="0 0 200 200" class="absolute inset-0 -rotate-90"><circle cx="100" cy="100" r="${R}" stroke="rgba(255,255,255,.12)" stroke-width="14" fill="none"/><circle cx="100" cy="100" r="${R}" stroke="#b9eada" stroke-width="14" fill="none" stroke-linecap="round" stroke-dasharray="${C}" stroke-dashoffset="${C*(1-a.ipk/4)}"/></svg>
@@ -278,16 +321,16 @@ function vRingkasan(){
  <div class="bg-sc rounded-3xl p-5 mt-4"><div class="flex items-center gap-3"><div class="w-11 h-11 rounded-full bg-sec grid place-items-center">${ic('lightbulb')}</div><div><div class="text-[10px] font-bold tracking-wider text-se">${st.plan?'RENCANAMU':'REKOMENDASI STRATEGIS'}</div><div class="font-bold text-lg">Target Semester ${n+1}</div></div></div>
   <p class="text-sm text-ov mt-3">Ambil ${st.plan?'':'minimal '}<b class="text-p">${pl.sks} SKS</b>${pl.sp?' (+6 SKS SP)':''} dengan target IPS <b class="text-p">${f(pl.ips)}</b> untuk mengamankan kelulusan ${P.ipk>=3?'predikat '+pred(P.ipk):'dengan IPK '+f(P.ipk)}.</p>
   <button onclick="go('simulasi')" class="mt-4 ml-auto block bg-pc text-white rounded-xl px-5 py-3 font-bold">Mulai Simulasi ${ic('arrow_forward')}</button></div>
- <div class="bg-sc rounded-2xl p-4 mt-4 flex items-center gap-3 text-sm"><div class="w-10 h-10 rounded-full bg-sec grid place-items-center shrink-0">${ic('smart_toy')}</div><div class="flex-1">"KHS Semester ${n} sudah diverifikasi. ${failed[0]?'Butuh konsultasi perbaikan nilai '+failed[0].name+'?':'Mau rencanakan semester depan?'}"</div><button onclick="ask('Tips perbaiki nilai D')" class="bg-sec text-p font-bold rounded-lg px-3 py-1.5">Tanya</button></div>`}
+ <div class="bg-sc rounded-2xl p-4 mt-4 flex items-center gap-3 text-sm"><div class="w-10 h-10 rounded-full bg-sec grid place-items-center shrink-0">${ic('smart_toy')}</div><div class="flex-1">"KHS Semester ${n} sudah diverifikasi. ${failed[0]?'Butuh konsultasi perbaikan nilai '+escapeHTML(failed[0].name)+'?':'Mau rencanakan semester depan?'}"</div><button onclick="ask('Tips perbaiki nilai D')" class="bg-sec text-p font-bold rounded-lg px-3 py-1.5">Tanya</button></div>`}
 function vMatkul(){
  const n=latestSem(),r=risky(),academic=curriculumAnalysis(semesters(),USER?.angkatan),all=semesters().flatMap(s=>s.c.map(c=>({...c,n:s.n})));
  let L=all.filter(c=>(filter==='all'||(filter==='now'&&c.n===n)||(filter==='fix'&&G[c.g]<2.5))&&(c.name.toLowerCase().includes(q.toLowerCase())));
  const grp=[...new Set(L.map(c=>c.n))].sort((a,b)=>b-a),tot=agg().sks,W=all.filter(c=>c.t==='W').reduce((a,c)=>a+c.sks,0),Pp=tot-W;
  const ch=(k,t,c)=>`<button onclick="filter='${k}';render()" class="shrink-0 rounded-full px-4 py-2 text-sm font-semibold ${filter===k?'bg-p text-white':'bg-sc'}">${t} <span class="text-xs opacity-70">${c}</span></button>`;
- return`<div class="bg-white rounded-2xl px-4 py-3 flex items-center gap-2 shadow-sm mt-2">${ic('search')}<input id="q" value="${q}" oninput="q=this.value;render(true)" placeholder="Cari nama atau kode mata kuliah..." class="flex-1 outline-none text-sm bg-transparent"></div>
+ return`<div class="bg-white rounded-2xl px-4 py-3 flex items-center gap-2 shadow-sm mt-2">${ic('search')}<input id="q" value="${escapeHTML(q)}" oninput="q=this.value;render(true)" placeholder="Cari nama atau kode mata kuliah..." class="flex-1 outline-none text-sm bg-transparent"></div>
  <div class="flex gap-2 overflow-x-auto mt-3 pb-1">${ch('all','Semua',all.length)}${ch('now','Semester Ini',all.filter(c=>c.n===n).length)}${ch('fix','Perlu Perbaikan',all.filter(c=>G[c.g]<2.5).length)}</div>
  ${r.length?`<div class="bg-erc rounded-3xl p-5 mt-4"><div class="flex gap-3"><div class="w-11 h-11 rounded-full bg-ero text-white grid place-items-center shrink-0">${ic('warning')}</div><div><div class="font-bold text-lg">Perhatian Akademik</div><div class="text-xs text-ero">${r.length} mata kuliah berisiko menghambat kelulusan tepat waktu</div></div></div>
- ${r.map(c=>`<div class="bg-white rounded-2xl p-3 mt-3 text-sm"><div class="flex justify-between items-center"><b>${c.name}</b>${chip('Nilai '+c.g,'bg-erc text-ero')}</div><p class="text-ov mt-1.5">${G[c.g]<1.5?'Bisa menjadi prasyarat Skripsi/TA. Ambil SP atau ulangi di Semester '+(n+1)+'.':'Disarankan perbaikan untuk mengangkat IPK kumulatif.'} Naik ke B+ = <b>+${f((3.25-G[c.g])*c.sks/(agg().sks))}</b> IPK.</p></div>`).join('')}</div>`:''}
+ ${r.map(c=>`<div class="bg-white rounded-2xl p-3 mt-3 text-sm"><div class="flex justify-between items-center"><b>${escapeHTML(c.name)}</b>${chip('Nilai '+escapeHTML(c.g),'bg-erc text-ero')}</div><p class="text-ov mt-1.5">${G[c.g]<1.5?'Bisa menjadi prasyarat Skripsi/TA. Ambil SP atau ulangi di Semester '+(n+1)+'.':'Disarankan perbaikan untuk mengangkat IPK kumulatif.'} Naik ke B+ = <b>+${f((3.25-G[c.g])*c.sks/(agg().sks))}</b> IPK.</p></div>`).join('')}</div>`:''}
  ${academic?.missing?.length?`<section class="mt-4 rounded-3xl border border-[#ead9b9] bg-[#fffaf0] p-4"><div class="flex flex-wrap items-start justify-between gap-2"><div><b class="text-base text-[#6f4a13]">Mata kuliah wajib belum tuntas</b><p class="mt-1 text-xs leading-5 text-[#875b16]">Daftar ini dibandingkan dengan kurikulum Excel yang diimpor admin.</p></div><span class="rounded-full bg-[#fff0d9] px-2.5 py-1 text-[10px] font-bold text-[#875b16]">${academic.missing.length} BELUM TUNTAS</span></div><div class="mt-3 space-y-2">${academic.missing.slice(0,8).map(item=>`<div class="flex min-w-0 flex-wrap items-start justify-between gap-2 rounded-xl bg-white p-3 text-xs"><div class="min-w-0"><b class="block break-words text-p">${escapeHTML(item.name)}</b><span class="text-ov">${escapeHTML(item.code)} · ${item.sks} SKS · Semester acuan ${item.semester}</span></div><span class="shrink-0 font-bold text-ero">${item.status}</span></div>`).join('')}${academic.missing.length>8?`<p class="text-xs text-ov">Dan ${academic.missing.length-8} mata kuliah lainnya.</p>`:''}</div></section>`:''}
  ${grp.map(g=>`<div class="flex justify-between items-center mt-6 mb-2"><div class="font-bold text-lg">Semester ${g} ${g===n?chip('Terbaru','bg-sec text-p ml-1'):''}</div><div class="text-xs text-ov">${sem(semesterAt(g)).sks} SKS</div></div>
  ${L.filter(c=>c.n===g).map(c=>`<div class="bg-white rounded-2xl p-4 mb-2.5 shadow-sm flex items-center justify-between gap-2"><div class="min-w-0"><div class="break-words font-bold">${escapeHTML(c.name)}</div><div class="mt-1 text-xs text-ov">${c.sks} SKS • ${c.t==='W'?'Wajib':'Pilihan'}</div>${c.curriculumCategory?`<div class="mt-1 text-[10px] text-ov">${escapeHTML(c.curriculumCategory)}</div>`:''}${c.curriculumStatus?`<div class="mt-2">${chip(c.curriculumStatus==='matched'?'Sesuai kurikulum':c.curriculumStatus==='semester-mismatch'?'Semester berbeda':c.curriculumStatus==='ambiguous'?'Pencocokan ambigu':'Belum dipetakan',c.curriculumStatus==='matched'?'bg-sec text-se':'bg-[#fff0d9] text-[#875b16]')}</div>`:''}${c.curriculumPrerequisite&&!/^tidak ada$/i.test(c.curriculumPrerequisite)?`<div class="mt-2 break-words text-[10px] leading-4 text-ov">Prasyarat: ${escapeHTML(c.curriculumPrerequisite)}</div>`:''}</div><div class="text-right shrink-0"><div class="font-bold">${c.g} <span class="text-xs font-normal text-ov">(${f(G[c.g])})</span></div>${chip(G[c.g]<2?'Perlu Perbaikan':G[c.g]>=3.5?'Lulus':G[c.g]>=3?'Aman':'Cukup',gcol(c.g))}</div></div>`).join('')}`).join('')||'<p class="text-center text-ov mt-10">Tidak ada mata kuliah ditemukan.</p>'}
@@ -324,14 +367,14 @@ function vChat(){
  if(!st.chat.length){
   const a=agg(),P=project(20,3.5,false),n=latestSem();
   const welcome=n
-   ? `Halo ${NAME}! 👋 Aku Lulu, partner akademikmu. Dari KHS yang sudah kamu masukkan, IPK saat ini ${f(a.ipk)} dengan ${a.sks} SKS terselesaikan. Kita bisa membahas strategi semester berikutnya, mata kuliah yang perlu diperbaiki, sampai estimasi kelulusan.`
-   : `Halo ${NAME}! 👋 Aku Lulu, partner akademikmu di CekLulus. Mulai dengan mengunggah KHS agar aku bisa membantu membaca progres akademik, menghitung IPK, menyusun target SKS, dan membuat rencana kelulusan yang lebih terarah.`;
+   ? `Halo ${escapeHTML(NAME)}! 👋 Aku Lulu, partner akademikmu. Dari KHS yang sudah kamu masukkan, IPK saat ini ${f(a.ipk)} dengan ${a.sks} SKS terselesaikan. Kita bisa membahas strategi semester berikutnya, mata kuliah yang perlu diperbaiki, sampai estimasi kelulusan.`
+   : `Halo ${escapeHTML(NAME)}! 👋 Aku Lulu, partner akademikmu di CekLulus. Mulai dengan mengunggah KHS agar aku bisa membantu membaca progres akademik, menghitung IPK, menyusun target SKS, dan membuat rencana kelulusan yang lebih terarah.`;
   st.chat=[{r:'b',h:`${welcome}<div class="rounded-2xl bg-sc p-3 mt-3 text-xs"><b class="text-p">Yang bisa kita kerjakan bersama</b><div class="grid grid-cols-2 gap-2 mt-2"><span>✦ Analisis KHS & IPK</span><span>✦ Strategi perbaikan nilai</span><span>✦ Simulasi SKS semester depan</span><span>✦ Estimasi waktu kelulusan</span></div></div>`,t:tm()}];
  }
  const a=agg(),n=latestSem(),P=project(20,3.5,false),remaining=Math.max(0,CFG.total-a.sks),academic=curriculumAnalysis(semesters(),USER?.angkatan);
  const messages=st.chat.map(m=>m.r==='u'
-  ? `<div class="flex flex-col items-end"><div class="max-w-[88%] rounded-2xl rounded-tr-md bg-p px-4 py-3 text-sm leading-6 text-white shadow-sm">${m.h}</div><small class="mt-1 pr-1 text-[11px] text-ov">${m.t}</small></div>`
-  : `<div class="flex items-start gap-3"><div class="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-sec text-p">${ic('auto_awesome')}</div><div class="min-w-0 max-w-[92%]"><div class="rounded-2xl rounded-tl-md border border-ol/50 bg-white p-4 text-sm leading-6 text-[#25332e] shadow-sm">${m.h}</div><small class="mt-1 block pl-1 text-[11px] text-ov">Lulu AI · ${m.t}</small></div></div>`).join('');
+  ? `<div class="flex flex-col items-end"><div class="max-w-[88%] rounded-2xl rounded-tr-md bg-p px-4 py-3 text-sm leading-6 text-white shadow-sm">${renderUserText(m.h)}</div><small class="mt-1 pr-1 text-[11px] text-ov">${escapeHTML(m.t||'')}</small></div>`
+  : `<div class="flex items-start gap-3"><div class="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-sec text-p">${ic('auto_awesome')}</div><div class="min-w-0 max-w-[92%]"><div class="rounded-2xl rounded-tl-md border border-ol/50 bg-white p-4 text-sm leading-6 text-[#25332e] shadow-sm">${sanitizeChatHTML(m.h)}</div><small class="mt-1 block pl-1 text-[11px] text-ov">Lulu AI · ${escapeHTML(m.t||'')}</small></div></div>`).join('');
  return `
  <div class="grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_300px]">
   <section class="min-w-0 space-y-5">
@@ -433,8 +476,7 @@ async function ask(t){
   if(AI_PENDING)return;
   t=t??$('#ci')?.value;
   if(!t||!t.trim())return;
-  const value=t.replace(/</g,'&lt;');
-  st.chat.push({r:'u',h:value,t:tm()});
+  st.chat.push({r:'u',h:String(t),t:tm()});
   tab='chat';
   AI_PENDING=true;
   render();
@@ -493,20 +535,20 @@ function vRiwayat(){
  const history=semesters(),a=agg(history),n=latestSem(),avg=history.length?history.reduce((x,s)=>x+sem(s).ips,0)/history.length:0;
  return`<div class="mt-3 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between"><div class="min-w-0"><div class="text-[10px] font-bold tracking-wider text-ov">ARSIP AKADEMIK</div><h1 class="mt-1 break-words text-2xl font-extrabold leading-tight text-p sm:text-[28px]">Riwayat Studi & Dokumen KHS</h1></div><button onclick="upModal()" class="w-full shrink-0 rounded-xl bg-p px-4 py-3 text-sm font-bold text-white sm:w-auto">${ic('upload_file')} Upload KHS</button></div>
  <p class="text-sm text-ov mt-2">Rekapitulasi transkrip per semester untuk audit kelulusan dan validasi prediktor IPK.</p>
- <div class="bg-sch rounded-3xl p-5 mt-4"><div class="flex justify-between items-center">${chip('● AUDIT PROGRES AKTIF','bg-sec text-se')}<b class="text-sm">Fase Akhir (${Math.round(a.sks/CFG.total*100)}%)</b></div>
+ <div class="bg-sch rounded-3xl p-5 mt-4"><div class="flex justify-between items-center">${chip('● AUDIT PROGRES AKTIF','bg-sec text-se')}<b class="text-sm">Progres studi ${Math.round(a.sks/CFG.total*100)}%</b></div>
  <div class="grid grid-cols-1 gap-3 mt-4 text-center min-[380px]:grid-cols-3"><div class="text-left"><div class="text-[10px] font-bold text-ov">SELESAI</div><div class="text-4xl font-extrabold">${n}</div><small>Semester</small></div><div class="text-left"><div class="text-[10px] font-bold text-ov">KREDIT LULUS</div><div class="text-4xl font-extrabold">${a.sks}</div><small>SKS Sah</small></div><div class="text-left"><div class="text-[10px] font-bold text-ov">RATA-RATA IPS</div><div class="text-4xl font-extrabold">${f(avg)}</div><small>Kumulatif</small></div></div></div>
  <div class="bg-sec/60 rounded-2xl p-4 mt-4 flex gap-3 items-center"><div class="w-11 h-11 rounded-xl bg-sec grid place-items-center">${ic('workspace_premium')}</div><div class="text-sm"><b>Kandidat Predikat ${pred(a.ipk)}</b><br>Pertahankan rata-rata IPS ≥ ${f(Math.max(3,a.ipk-.06))} di ${Math.max(0,8-n)} semester sisa.</div></div>
  <div class="flex justify-between mt-6 mb-2"><b class="text-lg">Daftar Semester</b><span class="text-[11px] font-bold text-se">TERBARU KE LAMA</span></div>
  ${[...history].reverse().map(s=>{const m=sem(s),bad=s.c.filter(c=>G[c.g]<2),o=open===s.n;
- return`<div class="bg-white rounded-3xl p-4 mb-3 shadow-sm"><button class="w-full flex items-center gap-3 text-left" onclick="open=${o?0:s.n};render()"><div class="w-11 h-11 rounded-xl grid place-items-center font-bold text-sm ${bad.length?'bg-erc text-ero':o?'bg-sec text-p':'bg-sc'}">S${s.n}</div><div class="flex-1"><b class="text-lg">Semester ${s.n}</b> <small class="text-ov">(${term(s.n)})</small><div class="text-sm"><b>IPS ${f(m.ips)}</b> • ${m.sks} SKS</div>${bad.length?chip('⚠ Ada nilai '+bad[0].g+' ('+bad[0].name+')','bg-erc text-ero'):chip(s.n===n?'✓ TERVERIFIKASI KHS RESMI':'✓ TERVERIFIKASI','bg-sec text-se')}</div>${ic(o?'expand_less':'expand_more')}</button>
+ return`<div class="bg-white rounded-3xl p-4 mb-3 shadow-sm"><button class="w-full flex items-center gap-3 text-left" onclick="open=${o?0:s.n};render()"><div class="w-11 h-11 rounded-xl grid place-items-center font-bold text-sm ${bad.length?'bg-erc text-ero':o?'bg-sec text-p':'bg-sc'}">S${s.n}</div><div class="flex-1"><b class="text-lg">Semester ${s.n}</b> <small class="text-ov">(${term(s.n)})</small><div class="text-sm"><b>IPS ${f(m.ips)}</b> • ${m.sks} SKS</div>${bad.length?chip('⚠ Ada nilai '+bad[0].g+' ('+bad[0].name+')','bg-erc text-ero'):chip(s.n===n?'✓ TERSIMPAN':'✓ TERSIMPAN','bg-sec text-se')}</div>${ic(o?'expand_less':'expand_more')}</button>
  ${o?`<div class="mt-4 text-[10px] font-bold tracking-wider text-ov">RINCIAN MATA KULIAH & NILAI</div>${s.c.map(c=>`<div class="bg-sl rounded-xl p-3 mt-2 flex justify-between items-center"><div class="min-w-0 text-sm"><b class="break-words">${escapeHTML(c.name)}</b><div class="text-xs text-ov">${c.sks} SKS • ${c.t==='W'?'Wajib':'Pilihan'}${c.curriculumCode?' · '+escapeHTML(c.curriculumCode):''}</div>${c.curriculumPrerequisite&&!/^tidak ada$/i.test(c.curriculumPrerequisite)?`<div class="mt-1 break-words text-[10px] text-ov">Prasyarat: ${escapeHTML(c.curriculumPrerequisite)}</div>`:''}</div><span class="font-bold rounded-lg px-3 py-1.5 ${gcol(c.g)}">${c.g}</span></div>`).join('')}
- ${bad.length?`<div class="bg-erc text-ero rounded-xl p-3 mt-3 text-xs"><b>Catatan Perbaikan Studi</b><br>${bad.map(c=>c.name+' ('+c.sks+' SKS)').join(', ')} direkomendasikan diambil ulang di SP/semester berikutnya.</div>`:''}
+ ${bad.length?`<div class="bg-erc text-ero rounded-xl p-3 mt-3 text-xs"><b>Catatan Perbaikan Studi</b><br>${bad.map(c=>escapeHTML(c.name)+' ('+c.sks+' SKS)').join(', ')} direkomendasikan diambil ulang di SP/semester berikutnya.</div>`:''}
  <div class="flex justify-end gap-2 mt-3"><button onclick="upModal(${s.n})" class="bg-sc rounded-xl px-4 py-2 text-sm font-semibold">${ic('edit')} Ubah</button></div>`:''}</div>`}).join('')}
  <div class="text-[10px] font-bold tracking-wider text-ov mt-6 mb-2">EKSPOR & KOLABORASI AKADEMIK</div>
- <button onclick="print()" class="w-full bg-p text-white rounded-2xl py-4 font-bold">${ic('download')} Unduh Transkrip Sementara (.PDF)</button>
- <button onclick="share()" class="w-full mt-2 bg-sch rounded-2xl py-4 font-bold">${ic('forward_to_inbox')} Bagikan Laporan Prediksi ke Dosen Wali</button>
+ <button onclick="print()" class="w-full bg-p text-white rounded-2xl py-4 font-bold">${ic('download')} Cetak / Simpan sebagai PDF</button>
+ <button onclick="share()" class="w-full mt-2 bg-sch rounded-2xl py-4 font-bold">${ic('forward_to_inbox')} Bagikan / Salin Ringkasan</button>
  <p class="text-center text-xs text-ov mt-4">${ic('verified_user')} Data tersimpan di database CekLulus.</p>`}
-function share(){const a=agg(),P=project(20,3.5,false),t=`Laporan CekLulus – ${NAME}\nIPK ${f(a.ipk)} | ${a.sks}/${CFG.total} SKS\nPeluang lulus tepat waktu: ${P.pOn}% (est. ${P.when})\nMata kuliah perlu perbaikan: ${risky().map(c=>c.name+' ('+c.g+')').join(', ')||'-'}`;
+function share(){const a=agg(),P=project(20,3.5,false),t=`Laporan CekLulus – ${NAME}\nIPK ${f(a.ipk)} | ${a.sks}/${CFG.total} SKS\nPeluang lulus maksimal 8 semester: ${P.pOn}% (est. ${P.when})\nMata kuliah perlu perbaikan: ${risky().map(c=>c.name+' ('+c.g+')').join(', ')||'-'}`;
  if(navigator.share)navigator.share({title:'Laporan CekLulus',text:t}).catch(()=>{});else{try{navigator.clipboard.writeText(t);toast('Laporan disalin ke clipboard')}catch(e){toast('Tidak bisa menyalin')}}}
 function prasyarat(){const a=agg(),A=asd(),ch=[['Total SKS ≥ '+CFG.total,a.sks>=CFG.total,a.sks+' / '+CFG.total],['IPK ≥ '+f(CFG.minIpk),a.ipk>=CFG.minIpk,f(a.ipk)],['Tidak ada nilai E',!st.sems.some(s=>s.c.some(c=>c.g==='E')),''],['Tidak ada nilai D/C- tersisa',risky().length===0,risky().length+' MK']];
  modal(`<b class="text-xl">Prasyarat Kelulusan</b>${ch.map(c=>`<div class="flex justify-between items-center bg-sc rounded-xl p-3 mt-2 text-sm"><span>${c[0]}</span><b class="${c[1]?'text-se':'text-er'}">${c[1]?'✓':'✗'} ${c[2]}</b></div>`).join('')}<button onclick="closeM()" class="w-full mt-4 bg-p text-white rounded-xl py-3 font-bold">Tutup</button>`)}
@@ -562,78 +604,50 @@ function drawUp(n){
 }
 function normalizeGradeToken(v){const t=String(v||'').toUpperCase().replace(/\s+/g,'').replace(/PLUS/,'+').replace(/MINUS/,'-').replace(/\+/g,'+');return t.includes('A+')?'A+':t.includes('A-')?'A-':t.includes('B+')?'B+':t.includes('B-')?'B-':t.includes('C+')?'C+':t.includes('C-')?'C-':t.includes('A')?'A':t.includes('B')?'B':t.includes('C')?'C':t.includes('D')?'D':t.includes('E')?'E':null}
 function normalizeKhsName(name){
-  return String(name || '')
-    .replace(/^[^A-Za-z0-9]+/, '')
-    .replace(/^\s*\d{1,3}[.)]?\s*(?=[A-Za-z]\d{4,})/, '')
-    .replace(/^\s*\d{1,3}[.)]?\s+/, '')
-    .replace(/^[A-Za-z]{1,6}[-.]?\d{2,}/, ' ')
-    .replace(/\b[A-Za-z]{1,6}[-.]?\d{2,}[A-Za-z]?\b/g, ' ')
-    .replace(/\b\d{3,5}\b(?=\s+[A-Za-z])/g, ' ')
-    .replace(/[\t\r\n]+/g, ' ')
-    .replace(/\s+/g, ' ')
-    .replace(/\b(?:semester|sks|ips|ipk|nilai|transkrip|khs|mata kuliah|matkul)\b/gi, ' ')
-    .replace(/[:;|]+/g, ' ')
-    .replace(/[^a-zA-Z0-9&/()\-.,\s]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .replace(/[-–—]+$/, '')
-    .trim();
+ return String(name||'')
+  .replace(/^\s*\d{1,3}[.)]?\s+(?=\S)/,'')
+  .replace(/\b\d{8}\b/g,' ')
+  .replace(/\b[A-Z]{1,6}[-.]?\d{4,}[A-Z]?\b/gi,' ')
+  .replace(/[\t\r\n]+/g,' ')
+  .replace(/\s+/g,' ')
+  .replace(/\b(?:semester|sks|ips|ipk|nilai|transkrip|khs|mata kuliah|matkul)\b/gi,' ')
+  .replace(/[:;|]+/g,' ')
+  .replace(/[^a-zA-Z0-9&/()\-.,\s]/g,' ')
+  .replace(/\s+/g,' ')
+  .replace(/[-–—]+$/,'')
+  .trim();
 }
 function parseKhsText(rawText){
-  const text = String(rawText || '')
-    .replace(/\r/g, '\n')
-    .replace(/\u00a0/g, ' ')
-    .replace(/\|/g, ' ');
-  if (!text.trim()) return [];
-
-  const lines = text
-    .split(/\n+|\t+/)
-    .map(line => line.replace(/[;|]/g, ' ').replace(/\s+/g, ' ').trim())
-    .filter(Boolean);
-
-  const matches = [];
-  for (const line of lines) {
-    if (!/[A-E](?:\+|-)?/i.test(line)) continue;
-
-    let parsed = null;
-    const p1 = line.match(/([A-Za-z0-9&/()\-., ]+?)\s+(\d{1,2})\s*(?:SKS)?\s*(A\+|A-|A|B\+|B-|B|C\+|C-|C|D|E)(?=$|\s)/i);
-    if (p1) {
-      parsed = { name: normalizeKhsName(p1[1]), sks: Number(p1[2]), g: normalizeGradeToken(p1[3]) };
-    }
-    if (!parsed) {
-      const p2 = line.match(/([A-Za-z0-9&/()\-., ]+?)\s*(A\+|A-|A|B\+|B-|B|C\+|C-|C|D|E)(?=\s|$)\s*(\d{1,2})\s*(?:SKS)?/i);
-      if (p2) {
-        parsed = { name: normalizeKhsName(p2[1]), sks: Number(p2[3]), g: normalizeGradeToken(p2[2]) };
-      }
-    }
-    if (!parsed) {
-      const p3 = line.match(/(\d{1,2})\s*(?:SKS)?\s*([A-Za-z0-9&/()\-., ]+?)\s*(A\+|A-|A|B\+|B-|B|C\+|C-|C|D|E)(?=$|\s)/i);
-      if (p3) {
-        parsed = { name: normalizeKhsName(p3[2]), sks: Number(p3[1]), g: normalizeGradeToken(p3[3]) };
-      }
-    }
-    if (!parsed) {
-      const fallback = line.match(/([A-Za-z0-9&/()\-., ]+?)\s+(\d{1,2})\s*(?:SKS)?\s*[:\-]?\s*([A-E](?:\+|-)?)/i);
-      if (fallback) {
-        parsed = { name: normalizeKhsName(fallback[1]), sks: Number(fallback[2]), g: normalizeGradeToken(fallback[3]) };
-      }
-    }
-
-    if (!parsed) continue;
-    const { name, sks, g } = parsed;
-    if (!name || !/[A-Za-z]/.test(name) || !g || !Number.isFinite(sks) || sks <= 0 || /^(?:semester|ips|ipk|nilai|sks|khs|transkrip)$/i.test(name)) continue;
-    matches.push({ name, sks, g, t: 'W' });
+ const text=String(rawText||'').replace(/\r/g,'\n').replace(/\u00a0/g,' ').replace(/\|/g,' ');
+ if(!text.trim())return[];
+ const lines=text.split(/\n+|\t+/).map(line=>line.replace(/[;|]/g,' ').replace(/\s+/g,' ').trim()).filter(Boolean);
+ const matches=[];
+ for(const line of lines){
+  const gradeMatch=line.match(/(?:^|\s)(A\+|A-|A|B\+|B-|B|C\+|C-|C|D|E)(?=\s|$)/i);
+  if(!gradeMatch)continue;
+  const gradeIndex=gradeMatch.index+gradeMatch[0].indexOf(gradeMatch[1]);
+  const prefix=line.slice(0,gradeIndex).trim(),suffix=line.slice(gradeIndex+gradeMatch[1].length).trim();
+  const prefixSks=prefix.match(/(?:^|\s)(\d{1,2})\s*(?:SKS)?(?:\s+\d+(?:[.,]\d+)?)?\s*$/i);
+  let nameRaw='',sks=0;
+  if(prefixSks){
+   const tokenStart=prefixSks.index+prefixSks[0].search(/\d{1,2}/);
+   nameRaw=prefix.slice(0,tokenStart).trim();sks=Number(prefixSks[1]);
+  }else{
+   const suffixSks=suffix.match(/^(\d{1,2})\s*(?:SKS)?(?:\s+\d+(?:[.,]\d+)?)?/i);
+   if(!suffixSks)continue;
+   nameRaw=prefix;sks=Number(suffixSks[1]);
   }
-
-  const unique = [];
-  const seen = new Set();
-  for (const item of matches) {
-    const key = `${item.name.toLowerCase()}-${item.sks}-${item.g}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    unique.push(item);
-  }
-
-  return unique;
+  const name=normalizeKhsName(nameRaw),g=normalizeGradeToken(gradeMatch[1]);
+  if(!name||!/[A-Za-z]/.test(name)||!g||!Number.isInteger(sks)||sks<1||sks>12)continue;
+  if(/^(?:semester|ips|ipk|nilai|sks|khs|transkrip|jumlah)$/i.test(name))continue;
+  matches.push({name,sks,g,t:'W'});
+ }
+ const unique=[],seen=new Set();
+ for(const item of matches){
+  const key=item.name.toLowerCase()+'-'+item.sks+'-'+item.g;
+  if(seen.has(key))continue;seen.add(key);unique.push(item);
+ }
+ return unique;
 }
 async function extractPdfPageText(page){
   const content=await page.getTextContent(),rows=[];
@@ -884,6 +898,22 @@ async function saveKHS(){
 // ---------- render ----------
 const TABS=[['chat','auto_awesome','LULU AI'],['ringkasan','dashboard','RINGKASAN'],['matkul','menu_book','MATA KULIAH'],['simulasi','calculate','SIMULASI'],['riwayat','history_edu','RIWAYAT']];
 function escapeHTML(value){return String(value??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]))}
+function renderUserText(value){return escapeHTML(value).replace(/\r?\n/g,'<br>')}
+function sanitizeChatHTML(value){
+ const template=document.createElement('template');
+ template.innerHTML=String(value??'');
+ const allowed=new Set(['DIV','SPAN','SMALL','P','B','STRONG','I','EM','UL','OL','LI','BR']);
+ const clean=parent=>{
+  for(const node of [...parent.childNodes]){
+   if(node.nodeType!==1){if(node.nodeType!==3)node.remove();continue;}
+   if(!allowed.has(node.tagName)){node.replaceWith(document.createTextNode(node.textContent||''));continue;}
+   for(const attribute of [...node.attributes])if(attribute.name!=='class')node.removeAttribute(attribute.name);
+   clean(node);
+  }
+ };
+ clean(template.content);
+ return template.innerHTML;
+}
 let ADMIN_STUDENTS=[];
 function adminStudents(){return ADMIN_STUDENTS.map(u=>({...u,stats:agg(u.data?.sems||[])}))}
 function adminToken(id){return btoa(encodeURIComponent(String(id)))}
@@ -1172,8 +1202,7 @@ async function migrateLegacyAccount(id,password){
 function setUser(response,remember=true){
  AUTH_TOKEN=response.token;
  try{
-  localStorage.removeItem('ceklulus_token');sessionStorage.removeItem('ceklulus_token');
-  (remember?localStorage:sessionStorage).setItem('ceklulus_token',AUTH_TOKEN);
+  localStorage.removeItem('ceklulus_token');sessionStorage.setItem('ceklulus_token',AUTH_TOKEN);
  }catch(error){console.error('Gagal menyimpan kredensial sesi.',error);toast('Sesi tidak dapat disimpan di browser.')}
  USER={...response.user,role:response.user.role||'student'};
  st=response.data||{...seed(),sems:[]};
