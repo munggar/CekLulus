@@ -1,5 +1,5 @@
 const CACHE_NAME = 'ceklulus-v11';
-const APP_SHELL = ['./', './index.html', './style.css', './app.js', './manifest.json', './icon.svg'];
+const APP_SHELL = ['./', './index.html', './style.css', './app.js', './manifest.json', './icon.svg', './shared/khs-parser.js'];
 
 self.addEventListener('install', event => {
   event.waitUntil(
