@@ -10,6 +10,7 @@ const OpenAI = require('openai');
 const dotenv = require('dotenv');
 const { Pool } = require('pg');
 const { newDb } = require('pg-mem');
+const { normalizeGradeToken, normalizeKhsName, parseKhsText } = require('../shared/khs-parser');
 
 dotenv.config();
 
@@ -64,119 +65,23 @@ const groq = process.env.GROQ_API_KEY
     })
   : null;
 
-function normalizeGradeToken(v) {
-  const t = String(v || '').toUpperCase().replace(/\s+/g, '').replace(/PLUS/,'+').replace(/MINUS/,'-');
-  if (t.includes('A+')) return 'A+';
-  if (t.includes('A-')) return 'A-';
-  if (t.includes('B+')) return 'B+';
-  if (t.includes('B-')) return 'B-';
-  if (t.includes('C+')) return 'C+';
-  if (t.includes('C-')) return 'C-';
-  if (t.includes('A')) return 'A';
-  if (t.includes('B')) return 'B';
-  if (t.includes('C')) return 'C';
-  if (t.includes('D')) return 'D';
-  if (t.includes('E')) return 'E';
-  return null;
-}
-
-function normalizeKhsName(name) {
-  return String(name || '')
-    .replace(/^[^A-Za-z0-9]+/, '')
-    .replace(/^\s*\d{1,3}[.)]?\s*(?=[A-Za-z]\d{4,})/, '')
-    .replace(/^\s*\d{1,3}[.)]?\s+/, '')
-    .replace(/^[A-Za-z]{1,6}[-.]?\d{2,}/, ' ')
-    .replace(/\b[A-Za-z]{1,6}[-.]?\d{2,}[A-Za-z]?\b/g, ' ')
-    .replace(/\b\d{3,5}\b(?=\s+[A-Za-z])/g, ' ')
-    .replace(/[\t\r\n]+/g, ' ')
-    .replace(/\s+/g, ' ')
-    .replace(/\b(?:semester|sks|ips|ipk|nilai|transkrip|khs|mata kuliah|matkul)\b/gi, ' ')
-    .replace(/[:;|]+/g, ' ')
-    .replace(/[^a-zA-Z0-9&/()\-.,\s]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .replace(/[-–—]+$/, '')
-    .trim();
-}
-
-function parseKhsText(rawText) {
-  const text = String(rawText || '').replace(/\r/g, '\n').replace(/\u00a0/g, ' ').replace(/\|/g, ' ');
-  if (!text.trim()) return [];
-
-  const lines = text
-    .split(/\n+|\t+/)
-    .map(line => line.replace(/[;|]/g, ' ').replace(/\s+/g, ' ').trim())
-    .filter(Boolean);
-
-  const matches = [];
-  for (const line of lines) {
-    if (!/[A-E](?:\+|-)?/i.test(line)) continue;
-
-    let parsed = null;
-    const p1 = line.match(/([A-Za-z0-9&/()\-., ]+?)\s+(\d{1,2})\s*(?:SKS)?\s*(A\+|A-|A|B\+|B-|B|C\+|C-|C|D|E)(?=$|\s)/i);
-    if (p1) {
-      parsed = { name: normalizeKhsName(p1[1]), sks: Number(p1[2]), g: normalizeGradeToken(p1[3]) };
-    }
-
-    if (!parsed) {
-      const p2 = line.match(/([A-Za-z0-9&/()\-., ]+?)\s*(A\+|A-|A|B\+|B-|B|C\+|C-|C|D|E)(?=\s|$)\s*(\d{1,2})\s*(?:SKS)?/i);
-      if (p2) {
-        parsed = { name: normalizeKhsName(p2[1]), sks: Number(p2[3]), g: normalizeGradeToken(p2[2]) };
-      }
-    }
-
-    if (!parsed) {
-      const p3 = line.match(/(\d{1,2})\s*(?:SKS)?\s*([A-Za-z0-9&/()\-., ]+?)\s*(A\+|A-|A|B\+|B-|B|C\+|C-|C|D|E)(?=$|\s)/i);
-      if (p3) {
-        parsed = { name: normalizeKhsName(p3[2]), sks: Number(p3[1]), g: normalizeGradeToken(p3[3]) };
-      }
-    }
-
-    if (!parsed) {
-      const fallback = line.match(/([A-Za-z0-9&/()\-., ]+?)\s+(\d{1,2})\s*(?:SKS)?\s*[:\-]?\s*([A-E](?:\+|-)?)/i);
-      if (fallback) {
-        parsed = { name: normalizeKhsName(fallback[1]), sks: Number(fallback[2]), g: normalizeGradeToken(fallback[3]) };
-      }
-    }
-
-    if (!parsed) continue;
-    const { name, sks, g } = parsed;
-    if (!name || !/[A-Za-z]/.test(name) || !g || !Number.isFinite(sks) || sks <= 0 || /^(?:semester|ips|ipk|nilai|sks|khs|transkrip)$/i.test(name)) continue;
-    matches.push({ name, sks, g, t: 'W' });
-  }
-
-  const unique = [];
-  const seen = new Set();
-  for (const item of matches) {
-    const key = `${item.name.toLowerCase()}-${item.sks}-${item.g}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    unique.push(item);
-  }
-
-  return unique;
-}
-
 function summarizeStudent(student) {
-  const semesters = Array.isArray(student?.khs?.semesters) ? student.khs.semesters : Array.isArray(student?.semesters) ? student.semesters : [];
-  const totalSks = semesters.reduce((sum, sem) => sum + (Array.isArray(sem.courses) ? sem.courses.reduce((a, c) => a + Number(c.sks || 0), 0) : 0), 0);
-  const finalGradeMap = { 'A+': 4, 'A': 4, 'A-': 3.75, 'B+': 3.25, 'B': 3, 'B-': 2.75, 'C+': 2.25, 'C': 2, 'C-': 1.75, 'D': 1, 'E': 0 };
-  let points = 0;
-  let sks = 0;
-  semesters.forEach((sem) => {
-    const courses = Array.isArray(sem.courses) ? sem.courses : [];
-    courses.forEach((c) => {
-      const grade = finalGradeMap[c.grade] ?? 0;
-      points += Number(c.sks || 0) * grade;
-      sks += Number(c.sks || 0);
-    });
-  });
-  const ipk = sks ? points / sks : 0;
-  return {
-    totalSks,
-    ipk,
-    latestSemester: semesters.at(-1)?.semester || null,
-    risky: semesters.flatMap((sem) => (sem.courses || []).filter(c => (finalGradeMap[c.grade] ?? 0) < 2).map(c => ({ ...c, semester: sem.semester })))
-  };
+ const semesters=Array.isArray(student?.khs?.semesters)?student.khs.semesters:Array.isArray(student?.semesters)?student.semesters:[];
+ const totalSks=semesters.reduce((sum,sem)=>sum+(Array.isArray(sem.courses)?sem.courses.reduce((a,c)=>a+Number(c.sks||0),0):0),0);
+ const finalGradeMap={'A+':4,A:4,'A-':3.75,'B+':3.25,B:3,'B-':2.75,'C+':2.25,C:2,'C-':1.75,D:1,E:0};
+ const bestByCourse=new Map();
+ for(const sem of semesters)for(const course of (Array.isArray(sem.courses)?sem.courses:[])){
+  const key=String(course.code||normalizeAcademicKey(course.name)).trim();
+  if(!key)continue;
+  const grade=String(course.grade||'').toUpperCase(),score=finalGradeMap[grade]??-1,prior=bestByCourse.get(key);
+  if(!prior||score>prior.score||(score===prior.score&&Number(sem.semester)>=Number(prior.semester))){
+   bestByCourse.set(key,{...course,grade,semester:sem.semester,score});
+  }
+ }
+ const best=[...bestByCourse.values()],gpaSks=best.reduce((sum,c)=>sum+Number(c.sks||0),0),
+  points=best.reduce((sum,c)=>sum+Number(c.sks||0)*(finalGradeMap[c.grade]??0),0),ipk=gpaSks?points/gpaSks:0;
+ return{totalSks,gpaSks,ipk,latestSemester:semesters.at(-1)?.semester||null,
+  risky:best.filter(c=>(finalGradeMap[c.grade]??0)<2).map(({score,...course})=>course)};
 }
 
 function normalizeAcademicKey(value) {
@@ -280,47 +185,77 @@ function calculateGraduationAnalysis(student, summary) {
   };
 }
 
-function fallbackLocalAssistant(message, student) {
-  const msg = String(message || '').toLowerCase();
-  const summary = summarizeStudent(student);
-  const totalSks = summary.totalSks || 0;
-  const ipk = summary.ipk || 0;
-  const rem = Math.max(0, 144 - totalSks);
-
-  if (/sisa sks|sks sisa|berapa sks/.test(msg)) {
-    return `Saat ini total SKS yang sudah diselesaikan adalah ${totalSks} SKS dari target 144 SKS. Sisa SKS kamu adalah ${rem} SKS.`;
-  }
-
-  if (/perbaiki|nilai d|remedial|berisiko/.test(msg)) {
-    if (!summary.risky.length) {
-      return `Tidak ada nilai di bawah C pada data KHS saat ini. Kamu sudah dalam kondisi aman untuk kelulusan.`;
-    }
-    const list = summary.risky.slice(0, 3).map(item => `${item.name} (${item.grade}, ${item.sks} SKS)`).join(', ');
-    return `Mata kuliah yang paling berisiko adalah: ${list}. Prioritaskan perbaikan untuk mata kuliah tersebut agar IPK dan syarat kelulusan tidak terganggu.`;
-  }
-
-  if (/syarat skripsi|skripsi|kelulusan/.test(msg)) {
-    const syarat = {
-      sks: totalSks >= 144,
-      ipk: ipk >= 2,
-      badGrade: !summary.risky.some(item => ['D', 'E'].includes(item.grade))
-    };
-    return `Berdasarkan data KHS, status umum: SKS ${syarat.sks ? 'sudah memenuhi' : 'belum memenuhi'} target, IPK ${syarat.ipk ? 'sudah memenuhi' : 'belum memenuhi'} ambang minimum, dan nilai D/E ${syarat.badGrade ? 'tidak ada' : 'masih ada'}.`;
-  }
-
-  if (/ipk|prediksi|lulus/.test(msg)) {
-    return `IPK kumulatif saat ini sekitar ${Number(ipk || 0).toFixed(2)}. Dengan data KHS yang ada, saya bisa membantu menghitung proyeksi lulus dan rekomendasi mata kuliah berikutnya.`;
-  }
-
-  if (/hallo|halo|hai/.test(msg) || !msg.trim()) {
-    return `Halo! Saya siap membantu menganalisis KHS dan prediksi kelulusanmu. Kirim pertanyaan terkait SKS, IPK, syarat kelulusan, atau mata kuliah yang perlu diperbaiki.`;
-  }
-
-  return `Saya melihat data KHSmu sudah ada. Berdasarkan data saat ini, total SKS ${totalSks}, IPK ${Number(ipk || 0).toFixed(2)}, dan sisa SKS ${rem}. Jika kamu mau, saya bisa membantu menghitung simulasi kelulusan atau strategi semester depan.`;
+app.set('trust proxy', 1);
+const corsOrigins=String(process.env.CORS_ORIGIN||'').split(',').map(origin=>origin.trim()).filter(Boolean);
+if(corsOrigins.length){
+ app.use(cors({
+  origin(origin,callback){
+   if(!origin||corsOrigins.includes(origin))return callback(null,true);
+   return callback(new Error('Origin tidak diizinkan.'));
+  },
+  methods:['GET','POST','PUT','DELETE','OPTIONS'],
+  allowedHeaders:['Content-Type','Authorization'],
+  maxAge:600
+ }));
 }
+app.use((req,res,next)=>{
+ res.setHeader('X-Content-Type-Options','nosniff');
+ res.setHeader('X-Frame-Options','DENY');
+ res.setHeader('Referrer-Policy','strict-origin-when-cross-origin');
+ res.setHeader('Permissions-Policy','camera=(), geolocation=(), microphone=(self)');
+ res.setHeader('Cross-Origin-Opener-Policy','same-origin');
+ res.setHeader('Content-Security-Policy',[
+  "default-src 'self'","base-uri 'self'","object-src 'none'","frame-ancestors 'none'","form-action 'self'",
+  "script-src 'self' 'unsafe-inline' https://cdn.tailwindcss.com https://cdn.jsdelivr.net https://cdn.sheetjs.com",
+  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+  "font-src 'self' https://fonts.gstatic.com",
+  "img-src 'self' data: blob:",
+  "connect-src 'self' https://cdn.jsdelivr.net https://cdn.sheetjs.com",
+  "worker-src 'self' blob: https://cdn.jsdelivr.net"
+ ].join('; '));
+ if(process.env.NODE_ENV==='production'&&req.secure)res.setHeader('Strict-Transport-Security','max-age=31536000; includeSubDomains');
+ next();
+});
+app.use(express.json({limit:'10mb'}));
 
-app.use(cors());
-app.use(express.json({ limit: '10mb' }));
+const AUTH_RATE_LIMIT=15;
+const AUTH_RATE_WINDOW_MS=15*60*1000;
+async function authRateLimit(req,res,next){
+ const now=Date.now();
+ const ip=String(req.ip||req.socket.remoteAddress||'unknown');
+ // Store only a keyed HMAC of the client address; the counter lives in PostgreSQL
+ // so all Render instances sharing DATABASE_URL enforce the same window.
+ const bucketKey=crypto.createHmac('sha256',process.env.AUTH_TOKEN_SECRET)
+  .update(String(req.path)+'|'+ip).digest('hex');
+ try{
+  const result=await pool.query(`
+   INSERT INTO auth_rate_limits (bucket_key,window_started_ms,request_count)
+   VALUES ($1,$2,1)
+   ON CONFLICT (bucket_key) DO UPDATE SET
+    window_started_ms=CASE
+     WHEN auth_rate_limits.window_started_ms <= $2 - $3 THEN $2
+     ELSE auth_rate_limits.window_started_ms
+    END,
+    request_count=CASE
+     WHEN auth_rate_limits.window_started_ms <= $2 - $3 THEN 1
+     ELSE auth_rate_limits.request_count + 1
+    END
+   RETURNING request_count,window_started_ms
+  `,[bucketKey,now,AUTH_RATE_WINDOW_MS]);
+  const count=Number(result.rows[0]?.request_count||0);
+  const windowStarted=Number(result.rows[0]?.window_started_ms||now);
+  if(count>AUTH_RATE_LIMIT){
+   res.setHeader('Retry-After',String(Math.max(1,Math.ceil((windowStarted+AUTH_RATE_WINDOW_MS-now)/1000))));
+   return res.status(429).json({error:'Terlalu banyak percobaan masuk/daftar dari jaringan ini. Coba kembali setelah 15 menit.'});
+  }
+  if(count===1){
+   await pool.query('DELETE FROM auth_rate_limits WHERE window_started_ms < $1',[now-AUTH_RATE_WINDOW_MS*8]).catch(cleanupError=>{
+    console.warn('Auth rate-limit cleanup failed.',cleanupError.message);
+   });
+  }
+  return next();
+ }catch(error){return next(error)}
+}
 
 function initialStudentData() {
   return {
@@ -337,14 +272,22 @@ async function passwordHash(password, salt = crypto.randomBytes(16).toString('he
   return { salt, hash: hash.toString('hex') };
 }
 
-function issueToken(user) {
+async function issueToken(user) {
   const now = Math.floor(Date.now() / 1000);
+  const expiresAt = Date.now() + 60 * 60 * 8 * 1000;
+  const jti = crypto.randomUUID();
   const payload = Buffer.from(JSON.stringify({
     sub: user.id,
+    jti,
     iat: now,
-    exp: now + 60 * 60 * 24 * 30
+    exp: Math.floor(expiresAt / 1000)
   })).toString('base64url');
   const signature = crypto.createHmac('sha256', process.env.AUTH_TOKEN_SECRET).update(payload).digest('base64url');
+  await pool.query('DELETE FROM auth_sessions WHERE expires_at_ms <= $1', [Date.now()]);
+  await pool.query(
+    'INSERT INTO auth_sessions (session_id, user_id, expires_at_ms) VALUES ($1, $2, $3)',
+    [jti, user.id, expiresAt]
+  );
   return `${payload}.${signature}`;
 }
 
@@ -361,7 +304,7 @@ function readToken(token) {
   if (actual.length !== expected.length || !crypto.timingSafeEqual(actual, expected)) return null;
   try {
     const value = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
-    return value.exp > Math.floor(Date.now() / 1000) ? value : null;
+    return value.sub && value.jti && value.exp > Math.floor(Date.now() / 1000) ? value : null;
   } catch {
     return null;
   }
@@ -376,12 +319,22 @@ async function authRequired(req, res, next) {
   const payload = readToken(token);
   if (!payload) return res.status(401).json({ error: 'Sesi tidak valid atau sudah berakhir. Silakan masuk kembali.' });
   try {
-    const result = await pool.query(
-      'SELECT id, name, prodi, angkatan, role, guest FROM users WHERE id = $1',
-      [payload.sub]
-    );
-    if (!result.rowCount) return res.status(401).json({ error: 'Akun tidak ditemukan. Silakan masuk kembali.' });
+    const [result, session] = await Promise.all([
+      pool.query(
+        'SELECT id, name, prodi, angkatan, role, guest FROM users WHERE id = $1',
+        [payload.sub]
+      ),
+      pool.query(
+        'SELECT session_id FROM auth_sessions WHERE session_id = $1 AND user_id = $2 AND expires_at_ms > $3',
+        [payload.jti, payload.sub, Date.now()]
+      )
+    ]);
+    if (!result.rowCount || !session.rowCount) {
+      return res.status(401).json({ error: 'Sesi tidak valid, telah dicabut, atau sudah berakhir. Silakan masuk kembali.' });
+    }
     req.user = result.rows[0];
+    req.authPayload = payload;
+    req.authToken = token;
     return next();
   } catch (error) {
     return next(error);
@@ -393,13 +346,13 @@ function adminRequired(req, res, next) {
   return next();
 }
 
-async function authResponse(user) {
+async function authResponse(user, token) {
   const [data, settings] = await Promise.all([
     pool.query('SELECT state FROM student_data WHERE user_id = $1', [user.id]),
     pool.query("SELECT value FROM app_settings WHERE key = 'study_rules'")
   ]);
   return {
-    token: issueToken(user),
+    token: token || await issueToken(user),
     user: publicUser(user),
     data: data.rows[0]?.state || initialStudentData(),
     settings: settings.rows[0]?.value || DEFAULT_SETTINGS
@@ -432,6 +385,18 @@ async function initializeDatabase() {
       key TEXT PRIMARY KEY,
       value JSONB NOT NULL,
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE TABLE IF NOT EXISTS auth_sessions (
+      session_id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      expires_at_ms BIGINT NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS auth_sessions_user_id_idx ON auth_sessions (user_id);
+    CREATE TABLE IF NOT EXISTS auth_rate_limits (
+      bucket_key TEXT PRIMARY KEY,
+      window_started_ms BIGINT NOT NULL,
+      request_count INTEGER NOT NULL
     );
   `);
   await pool.query('ALTER TABLE users ADD COLUMN IF NOT EXISTS angkatan INTEGER');
@@ -496,7 +461,7 @@ app.get('/api', (req, res) => {
   });
 });
 
-app.post('/api/auth/register', async (req, res, next) => {
+app.post('/api/auth/register', authRateLimit, async (req, res, next) => {
   const id = String(req.body?.id || '').trim();
   const name = String(req.body?.name || '').trim();
   const prodi = String(req.body?.prodi || '').trim();
@@ -534,7 +499,7 @@ app.post('/api/auth/register', async (req, res, next) => {
   }
 });
 
-app.post('/api/auth/login', async (req, res, next) => {
+app.post('/api/auth/login', authRateLimit, async (req, res, next) => {
   const id = String(req.body?.id || '').trim();
   const password = String(req.body?.password || '');
   if (!id || !password) return res.status(400).json({ error: 'Isi NIM/email dan kata sandi.' });
@@ -563,9 +528,21 @@ app.post('/api/auth/login', async (req, res, next) => {
 app.post('/api/auth/guest', (req, res) => {
   return res.status(410).json({ error: 'Mode tamu dengan data contoh sudah dinonaktifkan. Silakan daftar atau masuk dengan akun terdaftar.' });
 });
+app.post('/api/auth/logout', authRequired, async (req, res, next) => {
+  try {
+    await pool.query(
+      'DELETE FROM auth_sessions WHERE session_id = $1 AND user_id = $2',
+      [req.authPayload.jti, req.user.id]
+    );
+    return res.json({ ok: true, message: 'Sesi berhasil dicabut.' });
+  } catch (error) {
+    return next(error);
+  }
+});
+
 app.get('/api/auth/me', authRequired, async (req, res, next) => {
   try {
-    return res.json(await authResponse(req.user));
+    return res.json(await authResponse(req.user, req.authToken));
   } catch (error) {
     return next(error);
   }
@@ -755,7 +732,8 @@ const appFiles = {
   '/style.css': 'style.css',
   '/manifest.json': 'manifest.json',
   '/icon.svg': 'icon.svg',
-  '/sw.js': 'sw.js'
+  '/sw.js': 'sw.js',
+  '/shared/khs-parser.js': 'shared/khs-parser.js'
 };
 const appDir = path.resolve(__dirname, '..');
 app.get(Object.keys(appFiles), (req, res, next) => {
@@ -770,31 +748,32 @@ app.get('/api/health', (req, res) => {
     service: 'ceklulus-ai-backend',
     persistentDatabaseConfigured: Boolean(process.env.DATABASE_URL) && process.env.USE_PG_MEM === 'false',
     aiConfigured: Boolean(groq),
-    authConfigured: Boolean(process.env.AUTH_TOKEN_SECRET && process.env.AUTH_TOKEN_SECRET.length >= 32)
+    authConfigured: Boolean(process.env.AUTH_TOKEN_SECRET && process.env.AUTH_TOKEN_SECRET.length >= 32),
+    authSessionStore: 'database',
+    authRateLimitStore: process.env.DATABASE_URL && process.env.USE_PG_MEM === 'false' ? 'shared-database' : 'development-memory-database'
   });
 });
 
-app.post('/api/khs/parse', upload.single('file'), async (req, res) => {
-  try {
-    if (!req.file) {
-      return res.status(400).json({ error: 'Silakan upload file PDF KHS.' });
-    }
-
-    const dataBuffer = fs.readFileSync(req.file.path);
-    const pdfData = await pdf(dataBuffer);
-    const detected = parseKhsText(pdfData.text || '');
-
-    fs.unlinkSync(req.file.path);
-
-    return res.json({
-      detected,
-      total: detected.length,
-      message: detected.length ? 'Data KHS berhasil dibaca' : 'Tidak ada data mata kuliah yang terbaca dari PDF ini.'
-    });
-  } catch (error) {
-    console.error('PDF parse error:', error);
-    return res.status(500).json({ error: 'Gagal membaca PDF KHS', detail: error.message });
-  }
+app.post('/api/khs/parse', authRequired, (req,res,next)=>{
+ if(req.user.role!=='student')return res.status(403).json({error:'Parsing KHS hanya tersedia untuk akun mahasiswa.'});
+ return next();
+}, upload.single('file'), async (req, res) => {
+ try {
+  if(!req.file)return res.status(400).json({error:'Silakan upload file PDF KHS.'});
+  if(req.file.mimetype!=='application/pdf')return res.status(415).json({error:'Format berkas tidak didukung. Unggah dokumen PDF.'});
+  const dataBuffer=fs.readFileSync(req.file.path);
+  const pdfData=await pdf(dataBuffer);
+  const detected=parseKhsText(pdfData.text||'');
+  return res.json({
+   detected,total:detected.length,
+   message:detected.length?'Data KHS berhasil dibaca':'Tidak ada data mata kuliah yang terbaca dari PDF ini.'
+  });
+ }catch(error){
+  console.error('PDF parse failed:',error);
+  return res.status(422).json({error:'Gagal membaca PDF KHS. Pastikan berkas tidak rusak atau terenkripsi.'});
+ }finally{
+  if(req.file?.path)await fs.promises.unlink(req.file.path).catch(cleanupError=>console.warn('Temporary KHS file cleanup failed.',cleanupError));
+ }
 });
 
 app.post('/api/ai/chat', authRequired, async (req, res) => {
