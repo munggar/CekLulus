@@ -323,7 +323,7 @@ function vRingkasan(){
   <button onclick="go('simulasi')" class="mt-4 ml-auto block bg-pc text-white rounded-xl px-5 py-3 font-bold">Mulai Simulasi ${ic('arrow_forward')}</button></div>
  <div class="bg-sc rounded-2xl p-4 mt-4 flex items-center gap-3 text-sm"><div class="w-10 h-10 rounded-full bg-sec grid place-items-center shrink-0">${ic('smart_toy')}</div><div class="flex-1">"KHS Semester ${n} sudah diverifikasi. ${failed[0]?'Butuh konsultasi perbaikan nilai '+escapeHTML(failed[0].name)+'?':'Mau rencanakan semester depan?'}"</div><button onclick="ask('Tips perbaiki nilai D')" class="bg-sec text-p font-bold rounded-lg px-3 py-1.5">Tanya</button></div>`}
 function vMatkul(){
- const n=latestSem(),r=risky(),academic=curriculumAnalysis(semesters(),USER?.angkatan),all=semesters().flatMap(s=>s.c.map(c=>({...c,n:s.n))),best=bestCourseAttempts(),fixCourses=best.filter(c=>(G[c.g]??-1)<2.5);
+ const n=latestSem(),r=risky(),academic=curriculumAnalysis(semesters(),USER?.angkatan),all=semesters().flatMap(s=>s.c.map(c=>({...c,n:s.n}))),best=bestCourseAttempts(),fixCourses=best.filter(c=>(G[c.g]??-1)<2.5);
  let L=(filter==='fix'?fixCourses:all).filter(c=>(filter==='all'||(filter==='now'&&c.n===n)||filter==='fix')&&(c.name.toLowerCase().includes(q.toLowerCase())));
  const grp=[...new Set(L.map(c=>c.n))].sort((a,b)=>b-a),tot=agg().sks,W=best.filter(c=>c.t==='W').reduce((a,c)=>a+Number(c.sks||0),0),Pp=tot-W;
  const ch=(k,t,c)=>`<button onclick="filter='${k}';render()" class="shrink-0 rounded-full px-4 py-2 text-sm font-semibold ${filter===k?'bg-p text-white':'bg-sc'}">${t} <span class="text-xs opacity-70">${c}</span></button>`;
