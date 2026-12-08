@@ -62,6 +62,38 @@ for (const [label, source, endMarker] of [
   assert.equal(result.risky.length, 0, 'best passing grade removes the course from the risk list');
 }
 
+
+{
+  const calcStart=appSource.indexOf('const sem=s=>');
+  const calcEnd=appSource.indexOf('// ---------- util UI ----------',calcStart);
+  assert.ok(calcStart>=0&&calcEnd>calcStart,'frontend calculation block must exist');
+  const semesters=Array.from({length:3},(_,semesterIndex)=>({
+    n:semesterIndex+1,
+    c:Array.from({length:4},(_,courseIndex)=>({
+      name:'Course '+(semesterIndex*4+courseIndex+1),sks:5,g:['A','B+','B'][semesterIndex],t:'W'
+    }))
+  }));
+  const sandbox={
+    G:{'A+':4,A:4,'A-':3.75,'B+':3.25,B:3,'B-':2.75,'C+':2.25,C:2,'C-':1.75,D:1,E:0},
+    st:{sems:semesters},
+    CFG:{total:144,maxSem:14,minIpk:2},
+    USER:{angkatan:2024},
+    normalizeCourseKey:value=>String(value||'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim(),
+    semesters:()=>semesters,
+    latestSem:()=>3,
+    academicTermForSemester:(n,cohort)=>'Semester '+n+' · '+(n%2?'Ganjil':'Genap')+' '+(cohort+Math.floor((n-1)/2))+'/'+(cohort+Math.floor((n-1)/2)+1)
+  };
+  vm.runInNewContext(appSource.slice(calcStart,calcEnd)+'\nthis.project=project;this.endOf=endOf;',sandbox);
+  const projection=sandbox.project(20,3.5,false);
+  assert.equal(projection.semLeft,7,'the three-semester / 60-SKS case should estimate Semester 7');
+  assert.equal(projection.onTime,true,'the projection should agree with the on-time label');
+  assert.ok(projection.pOn>0,'on-time probability must not be zero when the projection finishes by Semester 8');
+  assert.ok(projection.pMax>=projection.pOn,'the maximum-study-bound probability cannot be lower than the on-time probability');
+  assert.equal(sandbox.endOf(7,2024),'Januari 2028');
+  assert.equal(sandbox.endOf(8,2024),'Juli 2028');
+  assert.equal(sandbox.endOf(8,null),'Tahun angkatan belum diisi');
+}
+
 assert.match(appSource, /const bestCourseAttempts/);
 assert.match(appSource, /onTimeLimit=Math\.min\(8/);
 assert.match(appSource, /const endOf=\(n,angkatan=USER\?\.angkatan\)/);
