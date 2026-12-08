@@ -15,6 +15,10 @@
 - **BUG-11:** ZIP lama dan lockfile akar tanpa package.json sudah dihapus; parser KHS dipusatkan pada `shared/khs-parser.js` yang dipakai frontend dan backend; fallbackLocalAssistant yang tidak pernah dipanggil sudah dihapus.
 - **BUG-12:** ditambahkan tes regresi untuk parser dan kebijakan IPK retake; integrasi ke workflow CI.
 
+## Hasil otomatisasi terakhir
+
+GitHub Actions **Validate CekLulus** run [48018882670](https://github.com/munggar/CekLulus/actions/runs/48018882670) pada commit `ca322cb4ca3bca345e39b123c436b1a6a6403d71` berstatus **success**. Langkah sintaks JavaScript, validasi data kurikulum, regresi parser/IPK/proyeksi/tanggal angkatan, tes API backend, responsive smoke di Chromium, dan pemeriksaan production-readiness workflow seluruhnya selesai tanpa kegagalan. Ini merupakan hasil CI workflow, bukan pengganti pengujian pengguna terhadap semua variasi PDF/OCR, akun nyata, atau bukti screenshot sebelum-sesudah.
+
 ## Batas verifikasi
 
 Pemeriksaan kode dan tes otomatis tidak menggantikan pengujian browser, PDF/OCR nyata, layanan Groq, database PostgreSQL/Render, responsivitas 375×667, maupun screenshot sebelum-sesudah. Status setiap uji harus berdasarkan hasil nyata. Aplikasi tidak dinyatakan 100% bebas bug.
