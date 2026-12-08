@@ -17,7 +17,7 @@
 
 ## Hasil otomatisasi terakhir
 
-GitHub Actions **Validate CekLulus** run [48018882670](https://github.com/munggar/CekLulus/actions/runs/48018882670) pada commit `ca322cb4ca3bca345e39b123c436b1a6a6403d71` berstatus **success**. Langkah sintaks JavaScript, validasi data kurikulum, regresi parser/IPK/proyeksi/tanggal angkatan, tes API backend, responsive smoke di Chromium, dan pemeriksaan production-readiness workflow seluruhnya selesai tanpa kegagalan. Ini merupakan hasil CI workflow, bukan pengganti pengujian pengguna terhadap semua variasi PDF/OCR, akun nyata, atau bukti screenshot sebelum-sesudah.
+GitHub Actions **Validate CekLulus** run [48025558092 (#75)](https://github.com/munggar/CekLulus/actions/runs/48025558092) pada commit `15269f351ae2320cd697df18c005670a144102e9` berstatus **success**. Semua langkah workflow lulus: sintaks JavaScript, validasi 84 baris kurikulum, regresi akademik, tes API/role/auth (termasuk sesi dapat dicabut dan rate limit request ke-16), 99 pemeriksaan responsivitas Chromium pada 11 lebar viewport, serta production-readiness check. Log menyatakan konfigurasi Groq tersedia. Tes API menjalankan database memori pg-mem pada CI; karena itu, hasilnya belum membuktikan perilaku PostgreSQL multi-instance produksi. Ini juga bukan pengganti PDF/OCR nyata, XSS runtime langsung, pengujian update/offline PWA, dan uji pengguna.
 
 ## Batas verifikasi
 
