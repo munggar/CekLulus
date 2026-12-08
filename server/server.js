@@ -346,7 +346,7 @@ function adminRequired(req, res, next) {
   return next();
 }
 
-async function authResponse(user) {
+async function authResponse(user, token) {
   const [data, settings] = await Promise.all([
     pool.query('SELECT state FROM student_data WHERE user_id = $1', [user.id]),
     pool.query("SELECT value FROM app_settings WHERE key = 'study_rules'")
