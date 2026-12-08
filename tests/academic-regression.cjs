@@ -8,35 +8,26 @@ const appSource = fs.readFileSync(path.join(root, 'app.js'), 'utf8');
 const serverSource = fs.readFileSync(path.join(root, 'server/server.js'), 'utf8');
 const workerSource = fs.readFileSync(path.join(root, 'sw.js'), 'utf8');
 
-function parserSandbox(source, endMarker) {
-  const start = source.indexOf('function normalizeGradeToken');
-  const end = source.indexOf(endMarker, start);
-  assert.ok(start >= 0 && end > start, 'parser source must exist');
-  const sandbox = {};
-  vm.runInNewContext(source.slice(start, end) +
-    '\nthis.parseKhsText = parseKhsText;', sandbox);
-  return sandbox;
-}
-
-for (const [label, source, endMarker] of [
-  ['frontend', appSource, 'async function extractPdfPageText'],
-  ['backend', serverSource, 'function summarizeStudent']
-]) {
-  const parser = parserSandbox(source, endMarker);
-  const detected = parser.parseKhsText([
+const khsParser = require('../shared/khs-parser');
+{
+  const detected = khsParser.parseKhsText([
     'Pemrograman Web 3 SKS',
     'Pemrograman Web 3 F',
     '1 03045011 Pancasila 2 A 4,00 8,00',
     'Kalkulus I 3 3.75 A-',
     'Algoritma dan Struktur Data 3 D'
   ].join('\n'));
-  assert.equal(detected.length, 3, label + ': rows without a valid standalone grade must be ignored');
-  assert.deepEqual(JSON.parse(JSON.stringify(detected.map(row => [row.name, row.sks, row.g]))), [
+  assert.equal(detected.length, 3, 'rows without a valid standalone grade must be ignored');
+  assert.deepEqual(detected.map(row => [row.name, row.sks, row.g]), [
     ['Pancasila', 2, 'A'],
     ['Kalkulus I', 3, 'A-'],
     ['Algoritma dan Struktur Data', 3, 'D']
-  ], label + ': course codes and quality points must not pollute course names');
+  ], 'course codes and quality points must not pollute course names');
+  assert.equal(khsParser.normalizeGradeToken('c plus'), 'C+');
+  assert.equal(khsParser.normalizeGradeToken('F'), null);
 }
+assert.match(appSource, /window\.CekLulusKhsParser/);
+assert.match(serverSource, /require\(['"]\.\.\/shared\/khs-parser['"]\)/);
 
 {
   const summaryStart = serverSource.indexOf('function summarizeStudent(student)');

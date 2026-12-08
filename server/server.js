@@ -10,6 +10,7 @@ const OpenAI = require('openai');
 const dotenv = require('dotenv');
 const { Pool } = require('pg');
 const { newDb } = require('pg-mem');
+const { normalizeGradeToken, normalizeKhsName, parseKhsText } = require('../shared/khs-parser');
 
 dotenv.config();
 
@@ -63,70 +64,6 @@ const groq = process.env.GROQ_API_KEY
       baseURL: 'https://api.groq.com/openai/v1'
     })
   : null;
-
-function normalizeGradeToken(v) {
-  const t = String(v || '').toUpperCase().replace(/\s+/g, '').replace(/PLUS/,'+').replace(/MINUS/,'-');
-  if (t.includes('A+')) return 'A+';
-  if (t.includes('A-')) return 'A-';
-  if (t.includes('B+')) return 'B+';
-  if (t.includes('B-')) return 'B-';
-  if (t.includes('C+')) return 'C+';
-  if (t.includes('C-')) return 'C-';
-  if (t.includes('A')) return 'A';
-  if (t.includes('B')) return 'B';
-  if (t.includes('C')) return 'C';
-  if (t.includes('D')) return 'D';
-  if (t.includes('E')) return 'E';
-  return null;
-}
-
-function normalizeKhsName(name){
- return String(name||'')
-  .replace(/^\s*\d{1,3}[.)]?\s+(?=\S)/,'')
-  .replace(/\b\d{8}\b/g,' ')
-  .replace(/\b[A-Z]{1,6}[-.]?\d{4,}[A-Z]?\b/gi,' ')
-  .replace(/[\t\r\n]+/g,' ')
-  .replace(/\s+/g,' ')
-  .replace(/\b(?:semester|sks|ips|ipk|nilai|transkrip|khs|mata kuliah|matkul)\b/gi,' ')
-  .replace(/[:;|]+/g,' ')
-  .replace(/[^a-zA-Z0-9&/()\-.,\s]/g,' ')
-  .replace(/\s+/g,' ')
-  .replace(/[-–—]+$/,'')
-  .trim();
-}
-function parseKhsText(rawText) {
- const text=String(rawText||'').replace(/\r/g,'\n').replace(/\u00a0/g,' ').replace(/\|/g,' ');
- if(!text.trim())return[];
- const lines=text.split(/\n+|\t+/).map(line=>line.replace(/[;|]/g,' ').replace(/\s+/g,' ').trim()).filter(Boolean);
- const matches=[];
- for(const line of lines){
-  const gradeMatch=line.match(/(?:^|\s)(A\+|A-|A|B\+|B-|B|C\+|C-|C|D|E)(?=\s|$)/i);
-  if(!gradeMatch)continue;
-  const gradeIndex=gradeMatch.index+gradeMatch[0].indexOf(gradeMatch[1]);
-  const prefix=line.slice(0,gradeIndex).trim(),suffix=line.slice(gradeIndex+gradeMatch[1].length).trim();
-  const prefixSks=prefix.match(/(?:^|\s)(\d{1,2})\s*(?:SKS)?(?:\s+\d+(?:[.,]\d+)?)?\s*$/i);
-  let nameRaw='',sks=0;
-  if(prefixSks){
-   const tokenStart=prefixSks.index+prefixSks[0].search(/\d{1,2}/);
-   nameRaw=prefix.slice(0,tokenStart).trim();sks=Number(prefixSks[1]);
-  }else{
-   const suffixSks=suffix.match(/^(\d{1,2})\s*(?:SKS)?(?:\s+\d+(?:[.,]\d+)?)?/i);
-   if(!suffixSks)continue;
-   nameRaw=prefix;sks=Number(suffixSks[1]);
-  }
-  const name=normalizeKhsName(nameRaw),g=normalizeGradeToken(gradeMatch[1]);
-  if(!name||!/[A-Za-z]/.test(name)||!g||!Number.isInteger(sks)||sks<1||sks>12)continue;
-  if(/^(?:semester|ips|ipk|nilai|sks|khs|transkrip|jumlah)$/i.test(name))continue;
-  matches.push({name,sks,g,t:'W'});
- }
- const unique=[],seen=new Set();
- for(const item of matches){
-  const key=item.name.toLowerCase()+'-'+item.sks+'-'+item.g;
-  if(seen.has(key))continue;
-  seen.add(key);unique.push(item);
- }
- return unique;
-}
 
 function summarizeStudent(student) {
  const semesters=Array.isArray(student?.khs?.semesters)?student.khs.semesters:Array.isArray(student?.semesters)?student.semesters:[];
@@ -246,45 +183,6 @@ function calculateGraduationAnalysis(student, summary) {
     thesisStatus:Object.values(thesisConditions).every(Boolean)?'Syarat terukur terpenuhi; ujian proposal tetap perlu diverifikasi':'Masih ada syarat terukur yang perlu dipenuhi',
     proposalExam:'Perlu verifikasi admin/program studi; tidak dapat disimpulkan dari KHS'
   };
-}
-
-function fallbackLocalAssistant(message, student) {
-  const msg = String(message || '').toLowerCase();
-  const summary = summarizeStudent(student);
-  const totalSks = summary.totalSks || 0;
-  const ipk = summary.ipk || 0;
-  const rem = Math.max(0, 144 - totalSks);
-
-  if (/sisa sks|sks sisa|berapa sks/.test(msg)) {
-    return `Saat ini total SKS yang sudah diselesaikan adalah ${totalSks} SKS dari target 144 SKS. Sisa SKS kamu adalah ${rem} SKS.`;
-  }
-
-  if (/perbaiki|nilai d|remedial|berisiko/.test(msg)) {
-    if (!summary.risky.length) {
-      return `Tidak ada nilai di bawah C pada data KHS saat ini. Kamu sudah dalam kondisi aman untuk kelulusan.`;
-    }
-    const list = summary.risky.slice(0, 3).map(item => `${item.name} (${item.grade}, ${item.sks} SKS)`).join(', ');
-    return `Mata kuliah yang paling berisiko adalah: ${list}. Prioritaskan perbaikan untuk mata kuliah tersebut agar IPK dan syarat kelulusan tidak terganggu.`;
-  }
-
-  if (/syarat skripsi|skripsi|kelulusan/.test(msg)) {
-    const syarat = {
-      sks: totalSks >= 144,
-      ipk: ipk >= 2,
-      badGrade: !summary.risky.some(item => ['D', 'E'].includes(item.grade))
-    };
-    return `Berdasarkan data KHS, status umum: SKS ${syarat.sks ? 'sudah memenuhi' : 'belum memenuhi'} target, IPK ${syarat.ipk ? 'sudah memenuhi' : 'belum memenuhi'} ambang minimum, dan nilai D/E ${syarat.badGrade ? 'tidak ada' : 'masih ada'}.`;
-  }
-
-  if (/ipk|prediksi|lulus/.test(msg)) {
-    return `IPK kumulatif saat ini sekitar ${Number(ipk || 0).toFixed(2)}. Dengan data KHS yang ada, saya bisa membantu menghitung proyeksi lulus dan rekomendasi mata kuliah berikutnya.`;
-  }
-
-  if (/hallo|halo|hai/.test(msg) || !msg.trim()) {
-    return `Halo! Saya siap membantu menganalisis KHS dan prediksi kelulusanmu. Kirim pertanyaan terkait SKS, IPK, syarat kelulusan, atau mata kuliah yang perlu diperbaiki.`;
-  }
-
-  return `Saya melihat data KHSmu sudah ada. Berdasarkan data saat ini, total SKS ${totalSks}, IPK ${Number(ipk || 0).toFixed(2)}, dan sisa SKS ${rem}. Jika kamu mau, saya bisa membantu menghitung simulasi kelulusan atau strategi semester depan.`;
 }
 
 app.set('trust proxy', 1);
@@ -769,7 +667,8 @@ const appFiles = {
   '/style.css': 'style.css',
   '/manifest.json': 'manifest.json',
   '/icon.svg': 'icon.svg',
-  '/sw.js': 'sw.js'
+  '/sw.js': 'sw.js',
+  '/shared/khs-parser.js': 'shared/khs-parser.js'
 };
 const appDir = path.resolve(__dirname, '..');
 app.get(Object.keys(appFiles), (req, res, next) => {

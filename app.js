@@ -602,53 +602,14 @@ function drawUp(n){
   <button onclick="saveKHS()" ${courses.length?'':'disabled'} class="mt-4 w-full rounded-xl bg-p py-3 font-bold text-white disabled:cursor-not-allowed disabled:opacity-40">Simpan KHS & Buat Analisis Akademik</button>
   <button onclick="closeM()" class="mt-2 w-full rounded-xl bg-white py-3 text-sm font-bold text-ov">Batal</button>`);
 }
-function normalizeGradeToken(v){const t=String(v||'').toUpperCase().replace(/\s+/g,'').replace(/PLUS/,'+').replace(/MINUS/,'-').replace(/\+/g,'+');return t.includes('A+')?'A+':t.includes('A-')?'A-':t.includes('B+')?'B+':t.includes('B-')?'B-':t.includes('C+')?'C+':t.includes('C-')?'C-':t.includes('A')?'A':t.includes('B')?'B':t.includes('C')?'C':t.includes('D')?'D':t.includes('E')?'E':null}
-function normalizeKhsName(name){
- return String(name||'')
-  .replace(/^\s*\d{1,3}[.)]?\s+(?=\S)/,'')
-  .replace(/\b\d{8}\b/g,' ')
-  .replace(/\b[A-Z]{1,6}[-.]?\d{4,}[A-Z]?\b/gi,' ')
-  .replace(/[\t\r\n]+/g,' ')
-  .replace(/\s+/g,' ')
-  .replace(/\b(?:semester|sks|ips|ipk|nilai|transkrip|khs|mata kuliah|matkul)\b/gi,' ')
-  .replace(/[:;|]+/g,' ')
-  .replace(/[^a-zA-Z0-9&/()\-.,\s]/g,' ')
-  .replace(/\s+/g,' ')
-  .replace(/[-–—]+$/,'')
-  .trim();
-}
-function parseKhsText(rawText){
- const text=String(rawText||'').replace(/\r/g,'\n').replace(/\u00a0/g,' ').replace(/\|/g,' ');
- if(!text.trim())return[];
- const lines=text.split(/\n+|\t+/).map(line=>line.replace(/[;|]/g,' ').replace(/\s+/g,' ').trim()).filter(Boolean);
- const matches=[];
- for(const line of lines){
-  const gradeMatch=line.match(/(?:^|\s)(A\+|A-|A|B\+|B-|B|C\+|C-|C|D|E)(?=\s|$)/i);
-  if(!gradeMatch)continue;
-  const gradeIndex=gradeMatch.index+gradeMatch[0].indexOf(gradeMatch[1]);
-  const prefix=line.slice(0,gradeIndex).trim(),suffix=line.slice(gradeIndex+gradeMatch[1].length).trim();
-  const prefixSks=prefix.match(/(?:^|\s)(\d{1,2})\s*(?:SKS)?(?:\s+\d+(?:[.,]\d+)?)?\s*$/i);
-  let nameRaw='',sks=0;
-  if(prefixSks){
-   const tokenStart=prefixSks.index+prefixSks[0].search(/\d{1,2}/);
-   nameRaw=prefix.slice(0,tokenStart).trim();sks=Number(prefixSks[1]);
-  }else{
-   const suffixSks=suffix.match(/^(\d{1,2})\s*(?:SKS)?(?:\s+\d+(?:[.,]\d+)?)?/i);
-   if(!suffixSks)continue;
-   nameRaw=prefix;sks=Number(suffixSks[1]);
-  }
-  const name=normalizeKhsName(nameRaw),g=normalizeGradeToken(gradeMatch[1]);
-  if(!name||!/[A-Za-z]/.test(name)||!g||!Number.isInteger(sks)||sks<1||sks>12)continue;
-  if(/^(?:semester|ips|ipk|nilai|sks|khs|transkrip|jumlah)$/i.test(name))continue;
-  matches.push({name,sks,g,t:'W'});
- }
- const unique=[],seen=new Set();
- for(const item of matches){
-  const key=item.name.toLowerCase()+'-'+item.sks+'-'+item.g;
-  if(seen.has(key))continue;seen.add(key);unique.push(item);
- }
- return unique;
-}
+const KHS_PARSER=window.CekLulusKhsParser;
+if(!KHS_PARSER)console.error('Modul parser KHS bersama gagal dimuat.');
+const normalizeGradeToken=value=>KHS_PARSER?.normalizeGradeToken(value)??null;
+const normalizeKhsName=value=>KHS_PARSER?.normalizeKhsName(value)??'';
+const parseKhsText=value=>{
+ if(!KHS_PARSER)throw new Error('Parser KHS tidak dapat dimuat. Muat ulang aplikasi.');
+ return KHS_PARSER.parseKhsText(value);
+};
 async function extractPdfPageText(page){
   const content=await page.getTextContent(),rows=[];
   for(const item of content.items){
