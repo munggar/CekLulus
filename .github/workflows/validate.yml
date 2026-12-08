@@ -22,6 +22,7 @@ jobs:
         run: |
           node --check app.js
           node --check server/server.js
+          node --check shared/khs-parser.js
 
       - name: Validate curriculum reference data
         run: |

@@ -12,7 +12,7 @@
 - **BUG-08:** service worker cache v11 dengan network-first untuk aset aplikasi dan cache sebagai fallback offline.
 - **BUG-09:** versi Tailwind/Tesseract/SheetJS dipatok; PDF.js dipertahankan pada build UMD 3.11.174 karena aplikasi menggunakan global pdfjsLib. SRI dan self-hosting belum selesai dan tetap menjadi backlog.
 - **BUG-10:** label notifikasi, progres akademik, predikat, cetak PDF dan berbagi ringkasan disesuaikan dengan tindakan aktual.
-- **BUG-11:** file ZIP lama dan lockfile akar yang tidak memiliki package.json perlu dibersihkan setelah diverifikasi pada root repository.
+- **BUG-11:** ZIP lama dan lockfile akar tanpa package.json sudah dihapus; parser KHS dipusatkan pada `shared/khs-parser.js` yang dipakai frontend dan backend; fallbackLocalAssistant yang tidak pernah dipanggil sudah dihapus.
 - **BUG-12:** ditambahkan tes regresi untuk parser dan kebijakan IPK retake; integrasi ke workflow CI.
 
 ## Batas verifikasi

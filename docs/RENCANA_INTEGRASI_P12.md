@@ -16,7 +16,7 @@ Laporan uji silang Kelompok 9 mencatat 32 skenario: 16 lulus, 11 gagal, dan 5 ti
 | 8 | BUG-08 | Service worker | Bug pembaruan | Cache-first dapat menyajikan JavaScript lama | Sedang | Perbaiki |
 | 9 | BUG-09 | Dependency browser | Risiko teknis/usulan | CDN dan dependency lama/tanpa SRI | Rendah | Perbaiki bertahap; SRI/self-host tetap backlog |
 | 10 | BUG-10 | Label dan fungsi UI | Usability | Teks notifikasi, progres, predikat, share/print tidak akurat | Rendah | Perbaiki |
-| 11 | BUG-11 | Kebersihan repositori | Usulan/perawatan teknis | ZIP lama dan lockfile akar membingungkan | Rendah | Perbaiki dengan menghapus artefak usang |
+| 11 | BUG-11 | Kebersihan repositori | Usulan/perawatan teknis | ZIP lama, lockfile akar, fallback AI tak terpakai, dan parser ganda | Rendah | Hapus artefak/fallback dan pusatkan parser di modul bersama |
 | 12 | BUG-12 | Cakupan tes otomatis | Usulan kualitas | Parser, retake GPA, proyeksi dan escape belum memiliki regresi memadai | Rendah | Perbaiki dengan menambah tes |
 
 ## Tugas 2. Perbaikan dan rencana retest

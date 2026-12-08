@@ -56,7 +56,7 @@
         nameRaw = prefix.slice(0, tokenStart).trim();
         sks = Number(prefixSks[1]);
       } else {
-        const suffixSks = suffix.match(/^(\d{1,2})\s*(?:SKS)?(?:\s+\d+(?:[.,]\d+)?)?/i);
+        const suffixSks = suffix.match(/^(\d{1,2})(?:\s*SKS)?\s*$/i);
         if (!suffixSks) continue;
         nameRaw = prefix;
         sks = Number(suffixSks[1]);
