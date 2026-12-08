@@ -31,7 +31,7 @@ for (const [label, source, endMarker] of [
     'Algoritma dan Struktur Data 3 D'
   ].join('\n'));
   assert.equal(detected.length, 3, label + ': rows without a valid standalone grade must be ignored');
-  assert.deepEqual(detected.map(row => [row.name, row.sks, row.g]), [
+  assert.deepEqual(JSON.parse(JSON.stringify(detected.map(row => [row.name, row.sks, row.g]))), [
     ['Pancasila', 2, 'A'],
     ['Kalkulus I', 3, 'A-'],
     ['Algoritma dan Struktur Data', 3, 'D']
