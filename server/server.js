@@ -80,103 +80,71 @@ function normalizeGradeToken(v) {
   return null;
 }
 
-function normalizeKhsName(name) {
-  return String(name || '')
-    .replace(/^[^A-Za-z0-9]+/, '')
-    .replace(/^\s*\d{1,3}[.)]?\s*(?=[A-Za-z]\d{4,})/, '')
-    .replace(/^\s*\d{1,3}[.)]?\s+/, '')
-    .replace(/^[A-Za-z]{1,6}[-.]?\d{2,}/, ' ')
-    .replace(/\b[A-Za-z]{1,6}[-.]?\d{2,}[A-Za-z]?\b/g, ' ')
-    .replace(/\b\d{3,5}\b(?=\s+[A-Za-z])/g, ' ')
-    .replace(/[\t\r\n]+/g, ' ')
-    .replace(/\s+/g, ' ')
-    .replace(/\b(?:semester|sks|ips|ipk|nilai|transkrip|khs|mata kuliah|matkul)\b/gi, ' ')
-    .replace(/[:;|]+/g, ' ')
-    .replace(/[^a-zA-Z0-9&/()\-.,\s]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .replace(/[-–—]+$/, '')
-    .trim();
+function normalizeKhsName(name){
+ return String(name||'')
+  .replace(/^\s*\d{1,3}[.)]?\s+(?=\S)/,'')
+  .replace(/\b\d{8}\b/g,' ')
+  .replace(/\b[A-Z]{1,6}[-.]?\d{4,}[A-Z]?\b/gi,' ')
+  .replace(/[\t\r\n]+/g,' ')
+  .replace(/\s+/g,' ')
+  .replace(/\b(?:semester|sks|ips|ipk|nilai|transkrip|khs|mata kuliah|matkul)\b/gi,' ')
+  .replace(/[:;|]+/g,' ')
+  .replace(/[^a-zA-Z0-9&/()\-.,\s]/g,' ')
+  .replace(/\s+/g,' ')
+  .replace(/[-–—]+$/,'')
+  .trim();
 }
-
 function parseKhsText(rawText) {
-  const text = String(rawText || '').replace(/\r/g, '\n').replace(/\u00a0/g, ' ').replace(/\|/g, ' ');
-  if (!text.trim()) return [];
-
-  const lines = text
-    .split(/\n+|\t+/)
-    .map(line => line.replace(/[;|]/g, ' ').replace(/\s+/g, ' ').trim())
-    .filter(Boolean);
-
-  const matches = [];
-  for (const line of lines) {
-    if (!/[A-E](?:\+|-)?/i.test(line)) continue;
-
-    let parsed = null;
-    const p1 = line.match(/([A-Za-z0-9&/()\-., ]+?)\s+(\d{1,2})\s*(?:SKS)?\s*(A\+|A-|A|B\+|B-|B|C\+|C-|C|D|E)(?=$|\s)/i);
-    if (p1) {
-      parsed = { name: normalizeKhsName(p1[1]), sks: Number(p1[2]), g: normalizeGradeToken(p1[3]) };
-    }
-
-    if (!parsed) {
-      const p2 = line.match(/([A-Za-z0-9&/()\-., ]+?)\s*(A\+|A-|A|B\+|B-|B|C\+|C-|C|D|E)(?=\s|$)\s*(\d{1,2})\s*(?:SKS)?/i);
-      if (p2) {
-        parsed = { name: normalizeKhsName(p2[1]), sks: Number(p2[3]), g: normalizeGradeToken(p2[2]) };
-      }
-    }
-
-    if (!parsed) {
-      const p3 = line.match(/(\d{1,2})\s*(?:SKS)?\s*([A-Za-z0-9&/()\-., ]+?)\s*(A\+|A-|A|B\+|B-|B|C\+|C-|C|D|E)(?=$|\s)/i);
-      if (p3) {
-        parsed = { name: normalizeKhsName(p3[2]), sks: Number(p3[1]), g: normalizeGradeToken(p3[3]) };
-      }
-    }
-
-    if (!parsed) {
-      const fallback = line.match(/([A-Za-z0-9&/()\-., ]+?)\s+(\d{1,2})\s*(?:SKS)?\s*[:\-]?\s*([A-E](?:\+|-)?)/i);
-      if (fallback) {
-        parsed = { name: normalizeKhsName(fallback[1]), sks: Number(fallback[2]), g: normalizeGradeToken(fallback[3]) };
-      }
-    }
-
-    if (!parsed) continue;
-    const { name, sks, g } = parsed;
-    if (!name || !/[A-Za-z]/.test(name) || !g || !Number.isFinite(sks) || sks <= 0 || /^(?:semester|ips|ipk|nilai|sks|khs|transkrip)$/i.test(name)) continue;
-    matches.push({ name, sks, g, t: 'W' });
+ const text=String(rawText||'').replace(/\r/g,'\n').replace(/\u00a0/g,' ').replace(/\|/g,' ');
+ if(!text.trim())return[];
+ const lines=text.split(/\n+|\t+/).map(line=>line.replace(/[;|]/g,' ').replace(/\s+/g,' ').trim()).filter(Boolean);
+ const matches=[];
+ for(const line of lines){
+  const gradeMatch=line.match(/(?:^|\s)(A\+|A-|A|B\+|B-|B|C\+|C-|C|D|E)(?=\s|$)/i);
+  if(!gradeMatch)continue;
+  const gradeIndex=gradeMatch.index+gradeMatch[0].indexOf(gradeMatch[1]);
+  const prefix=line.slice(0,gradeIndex).trim(),suffix=line.slice(gradeIndex+gradeMatch[1].length).trim();
+  const prefixSks=prefix.match(/(?:^|\s)(\d{1,2})\s*(?:SKS)?(?:\s+\d+(?:[.,]\d+)?)?\s*$/i);
+  let nameRaw='',sks=0;
+  if(prefixSks){
+   const tokenStart=prefixSks.index+prefixSks[0].search(/\d{1,2}/);
+   nameRaw=prefix.slice(0,tokenStart).trim();sks=Number(prefixSks[1]);
+  }else{
+   const suffixSks=suffix.match(/^(\d{1,2})\s*(?:SKS)?(?:\s+\d+(?:[.,]\d+)?)?/i);
+   if(!suffixSks)continue;
+   nameRaw=prefix;sks=Number(suffixSks[1]);
   }
-
-  const unique = [];
-  const seen = new Set();
-  for (const item of matches) {
-    const key = `${item.name.toLowerCase()}-${item.sks}-${item.g}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    unique.push(item);
-  }
-
-  return unique;
+  const name=normalizeKhsName(nameRaw),g=normalizeGradeToken(gradeMatch[1]);
+  if(!name||!/[A-Za-z]/.test(name)||!g||!Number.isInteger(sks)||sks<1||sks>12)continue;
+  if(/^(?:semester|ips|ipk|nilai|sks|khs|transkrip|jumlah)$/i.test(name))continue;
+  matches.push({name,sks,g,t:'W'});
+ }
+ const unique=[],seen=new Set();
+ for(const item of matches){
+  const key=item.name.toLowerCase()+'-'+item.sks+'-'+item.g;
+  if(seen.has(key))continue;
+  seen.add(key);unique.push(item);
+ }
+ return unique;
 }
 
 function summarizeStudent(student) {
-  const semesters = Array.isArray(student?.khs?.semesters) ? student.khs.semesters : Array.isArray(student?.semesters) ? student.semesters : [];
-  const totalSks = semesters.reduce((sum, sem) => sum + (Array.isArray(sem.courses) ? sem.courses.reduce((a, c) => a + Number(c.sks || 0), 0) : 0), 0);
-  const finalGradeMap = { 'A+': 4, 'A': 4, 'A-': 3.75, 'B+': 3.25, 'B': 3, 'B-': 2.75, 'C+': 2.25, 'C': 2, 'C-': 1.75, 'D': 1, 'E': 0 };
-  let points = 0;
-  let sks = 0;
-  semesters.forEach((sem) => {
-    const courses = Array.isArray(sem.courses) ? sem.courses : [];
-    courses.forEach((c) => {
-      const grade = finalGradeMap[c.grade] ?? 0;
-      points += Number(c.sks || 0) * grade;
-      sks += Number(c.sks || 0);
-    });
-  });
-  const ipk = sks ? points / sks : 0;
-  return {
-    totalSks,
-    ipk,
-    latestSemester: semesters.at(-1)?.semester || null,
-    risky: semesters.flatMap((sem) => (sem.courses || []).filter(c => (finalGradeMap[c.grade] ?? 0) < 2).map(c => ({ ...c, semester: sem.semester })))
-  };
+ const semesters=Array.isArray(student?.khs?.semesters)?student.khs.semesters:Array.isArray(student?.semesters)?student.semesters:[];
+ const totalSks=semesters.reduce((sum,sem)=>sum+(Array.isArray(sem.courses)?sem.courses.reduce((a,c)=>a+Number(c.sks||0),0):0),0);
+ const finalGradeMap={'A+':4,A:4,'A-':3.75,'B+':3.25,B:3,'B-':2.75,'C+':2.25,C:2,'C-':1.75,D:1,E:0};
+ const bestByCourse=new Map();
+ for(const sem of semesters)for(const course of (Array.isArray(sem.courses)?sem.courses:[])){
+  const key=String(course.code||normalizeAcademicKey(course.name)).trim();
+  if(!key)continue;
+  const grade=String(course.grade||'').toUpperCase(),score=finalGradeMap[grade]??-1,prior=bestByCourse.get(key);
+  if(!prior||score>prior.score||(score===prior.score&&Number(sem.semester)>=Number(prior.semester))){
+   bestByCourse.set(key,{...course,grade,semester:sem.semester,score});
+  }
+ }
+ const best=[...bestByCourse.values()],gpaSks=best.reduce((sum,c)=>sum+Number(c.sks||0),0),
+  points=best.reduce((sum,c)=>sum+Number(c.sks||0)*(finalGradeMap[c.grade]??0),0),ipk=gpaSks?points/gpaSks:0;
+ return{totalSks,gpaSks,ipk,latestSemester:semesters.at(-1)?.semester||null,
+  risky:best.filter(c=>(finalGradeMap[c.grade]??0)<2).map(({score,...course})=>course)};
 }
 
 function normalizeAcademicKey(value) {
@@ -319,8 +287,54 @@ function fallbackLocalAssistant(message, student) {
   return `Saya melihat data KHSmu sudah ada. Berdasarkan data saat ini, total SKS ${totalSks}, IPK ${Number(ipk || 0).toFixed(2)}, dan sisa SKS ${rem}. Jika kamu mau, saya bisa membantu menghitung simulasi kelulusan atau strategi semester depan.`;
 }
 
-app.use(cors());
-app.use(express.json({ limit: '10mb' }));
+app.set('trust proxy', 1);
+const corsOrigins=String(process.env.CORS_ORIGIN||'').split(',').map(origin=>origin.trim()).filter(Boolean);
+if(corsOrigins.length){
+ app.use(cors({
+  origin(origin,callback){
+   if(!origin||corsOrigins.includes(origin))return callback(null,true);
+   return callback(new Error('Origin tidak diizinkan.'));
+  },
+  methods:['GET','POST','PUT','DELETE','OPTIONS'],
+  allowedHeaders:['Content-Type','Authorization'],
+  maxAge:600
+ }));
+}
+app.use((req,res,next)=>{
+ res.setHeader('X-Content-Type-Options','nosniff');
+ res.setHeader('X-Frame-Options','DENY');
+ res.setHeader('Referrer-Policy','strict-origin-when-cross-origin');
+ res.setHeader('Permissions-Policy','camera=(), geolocation=(), microphone=(self)');
+ res.setHeader('Cross-Origin-Opener-Policy','same-origin');
+ res.setHeader('Content-Security-Policy',[
+  "default-src 'self'","base-uri 'self'","object-src 'none'","frame-ancestors 'none'","form-action 'self'",
+  "script-src 'self' 'unsafe-inline' https://cdn.tailwindcss.com https://cdn.jsdelivr.net https://cdn.sheetjs.com",
+  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+  "font-src 'self' https://fonts.gstatic.com",
+  "img-src 'self' data: blob:",
+  "connect-src 'self' https://cdn.jsdelivr.net https://cdn.sheetjs.com",
+  "worker-src 'self' blob: https://cdn.jsdelivr.net"
+ ].join('; '));
+ if(process.env.NODE_ENV==='production'&&req.secure)res.setHeader('Strict-Transport-Security','max-age=31536000; includeSubDomains');
+ next();
+});
+app.use(express.json({limit:'10mb'}));
+
+const authRateBuckets=new Map();
+function authRateLimit(req,res,next){
+ const now=Date.now(),key=String(req.ip||req.socket.remoteAddress||'unknown');
+ let bucket=authRateBuckets.get(key);
+ if(!bucket||bucket.resetAt<=now)bucket={count:0,resetAt:now+15*60*1000};
+ if(bucket.count>=15){
+  res.setHeader('Retry-After',String(Math.ceil((bucket.resetAt-now)/1000)));
+  return res.status(429).json({error:'Terlalu banyak percobaan masuk/daftar. Coba kembali setelah 15 menit.'});
+ }
+ bucket.count++;authRateBuckets.set(key,bucket);
+ if(authRateBuckets.size>5000){
+  for(const [entry,value] of authRateBuckets)if(value.resetAt<=now)authRateBuckets.delete(entry);
+ }
+ return next();
+}
 
 function initialStudentData() {
   return {
@@ -342,7 +356,7 @@ function issueToken(user) {
   const payload = Buffer.from(JSON.stringify({
     sub: user.id,
     iat: now,
-    exp: now + 60 * 60 * 24 * 30
+    exp: now + 60 * 60 * 8
   })).toString('base64url');
   const signature = crypto.createHmac('sha256', process.env.AUTH_TOKEN_SECRET).update(payload).digest('base64url');
   return `${payload}.${signature}`;
@@ -496,7 +510,7 @@ app.get('/api', (req, res) => {
   });
 });
 
-app.post('/api/auth/register', async (req, res, next) => {
+app.post('/api/auth/register', authRateLimit, async (req, res, next) => {
   const id = String(req.body?.id || '').trim();
   const name = String(req.body?.name || '').trim();
   const prodi = String(req.body?.prodi || '').trim();
@@ -534,7 +548,7 @@ app.post('/api/auth/register', async (req, res, next) => {
   }
 });
 
-app.post('/api/auth/login', async (req, res, next) => {
+app.post('/api/auth/login', authRateLimit, async (req, res, next) => {
   const id = String(req.body?.id || '').trim();
   const password = String(req.body?.password || '');
   if (!id || !password) return res.status(400).json({ error: 'Isi NIM/email dan kata sandi.' });
@@ -774,27 +788,26 @@ app.get('/api/health', (req, res) => {
   });
 });
 
-app.post('/api/khs/parse', upload.single('file'), async (req, res) => {
-  try {
-    if (!req.file) {
-      return res.status(400).json({ error: 'Silakan upload file PDF KHS.' });
-    }
-
-    const dataBuffer = fs.readFileSync(req.file.path);
-    const pdfData = await pdf(dataBuffer);
-    const detected = parseKhsText(pdfData.text || '');
-
-    fs.unlinkSync(req.file.path);
-
-    return res.json({
-      detected,
-      total: detected.length,
-      message: detected.length ? 'Data KHS berhasil dibaca' : 'Tidak ada data mata kuliah yang terbaca dari PDF ini.'
-    });
-  } catch (error) {
-    console.error('PDF parse error:', error);
-    return res.status(500).json({ error: 'Gagal membaca PDF KHS', detail: error.message });
-  }
+app.post('/api/khs/parse', authRequired, (req,res,next)=>{
+ if(req.user.role!=='student')return res.status(403).json({error:'Parsing KHS hanya tersedia untuk akun mahasiswa.'});
+ return next();
+}, upload.single('file'), async (req, res) => {
+ try {
+  if(!req.file)return res.status(400).json({error:'Silakan upload file PDF KHS.'});
+  if(req.file.mimetype!=='application/pdf')return res.status(415).json({error:'Format berkas tidak didukung. Unggah dokumen PDF.'});
+  const dataBuffer=fs.readFileSync(req.file.path);
+  const pdfData=await pdf(dataBuffer);
+  const detected=parseKhsText(pdfData.text||'');
+  return res.json({
+   detected,total:detected.length,
+   message:detected.length?'Data KHS berhasil dibaca':'Tidak ada data mata kuliah yang terbaca dari PDF ini.'
+  });
+ }catch(error){
+  console.error('PDF parse failed:',error);
+  return res.status(422).json({error:'Gagal membaca PDF KHS. Pastikan berkas tidak rusak atau terenkripsi.'});
+ }finally{
+  if(req.file?.path)await fs.promises.unlink(req.file.path).catch(cleanupError=>console.warn('Temporary KHS file cleanup failed.',cleanupError));
+ }
 });
 
 app.post('/api/ai/chat', authRequired, async (req, res) => {
