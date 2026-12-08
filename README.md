@@ -68,6 +68,7 @@ Database Neon CekLulus dibuat terpisah. Akun/data mahasiswa dari database atau p
 
 - [Panduan pengguna mahasiswa dan admin](docs/PANDUAN_PENGGUNA.md)
 - [Rekap uji silang, matriks integrasi, ADKAR, dan batas Scoping Review](docs/RENCANA_INTEGRASI_P12.md)
+- [Scoping Review terarah CekLulus — 7 artikel terverifikasi](docs/SCOPING_REVIEW_CEKLULUS.md)
 - [Risk register](docs/RISK_REGISTER.md)
 - [Backlog prioritas](docs/BACKLOG_P12.md)
 - [Catatan perubahan dan hasil CI](docs/CATATAN_PERUBAHAN_P12.md)
