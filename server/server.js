@@ -830,20 +830,22 @@ app.post('/api/ai/chat', authRequired, async (req, res) => {
     };
     const summary = summarizeStudent(student);
     const graduationAnalysis = calculateGraduationAnalysis(student, summary);
-    const prompt = `Data akademik dari akun yang sedang masuk (bersumber dari database server):
-${JSON.stringify({
-      name: student.name,
-      id: student.id,
-      prodi: student.prodi,
-      angkatan: student.angkatan,
-      cfg: student.cfg,
-      khs: student.khs,
-      curriculum: student.curriculum,
-      summary,
-      graduationAnalysis
-    }, null, 2)}
-
-Pertanyaan: ${message}`;
+    // Limit context to the information needed for this question.
+    const totalsOnly = /ipk|total sks|jumlah sks/i.test(message) &&
+      !/syarat|detail|kuliah|naik|simulasi|jika|nilai|strategi|target|ulang|prediksi|sisa|semester/i.test(message);
+    const metrics = { totalSks:summary.totalSks, sksUnik:summary.gpaSks,
+      ipk:Number(summary.ipk.toFixed(2)), sksLulus:graduationAnalysis.passedSks };
+    const context = totalsOnly ? metrics : {
+      ...metrics, angkatan:student.angkatan, aturan:student.cfg,
+      riwayat:student.khs.semesters.map(s=>[s.semester,s.courses.map(c=>[c.name,c.sks,c.grade])]),
+      risiko:summary.risky.map(c=>c.name),
+      estimasi:graduationAnalysis.estimatedSemester,
+      sisaSks:graduationAnalysis.remainingSks,
+      syaratSkripsi:graduationAnalysis.thesisConditions,
+      kurikulum:/kurikulum|prasyarat|mata kuliah|rekomendasi/i.test(message)
+        ? student.curriculum.map(c=>[c.semester,c.name,c.sks,c.prerequisite]) : undefined
+    };
+    const prompt = `Data akademik tersimpan: ${JSON.stringify(context)}\nPertanyaan: ${message}`;
     const historyMessages = (Array.isArray(state.chat) ? state.chat.slice(-11, -1) : [])
       .map(turn => ({
         role: turn.r === 'u' ? 'user' : 'assistant',
@@ -869,10 +871,10 @@ Pertanyaan: ${message}`;
         const completion = await groq.chat.completions.create({
           model,
           temperature: 0.2,
-          max_tokens: 300,
+          max_completion_tokens: 1024,
           messages: [
             { role: 'system', content: 'Kamu Lulu, penasihat akademik personal CekLulus. Jawab dalam Bahasa Indonesia dengan ramah, jelas, terstruktur, dan praktis. Gunakan data KHS, hasil pencocokan kurikulum Excel, ringkasan progres, angkatan, analisis kelulusan, dan prasyarat yang disertakan pada konteks mahasiswa. Bila ditanya kapan lulus, gunakan estimasi semester dan tahun akademik dari analisis server hanya bila angkatan tersedia; jelaskan asumsi beban SKS dan mata kuliah wajib yang belum tuntas. Jangan menyebut estimasi sebagai keputusan resmi. Bila prasyarat pada Excel tidak dapat dicocokkan atau ada kode/nama duplikat, nyatakan keterbatasan itu dan jangan menebak. Bedakan data yang benar-benar tercatat dengan rekomendasi. Jangan mengarang kebijakan kampus, dosen, jadwal, nilai, atau kelulusan. Bila data penting tidak tersedia, katakan apa yang kurang dan ajukan satu pertanyaan klarifikasi. Jawab inti pertanyaan 1–5 kalimat; gunakan daftar atau langkah bila membantu.' },
-            ...historyMessages,
+            ...(totalsOnly ? [] : historyMessages),
             { role: 'user', content: prompt }
           ]
         });

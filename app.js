@@ -677,6 +677,38 @@ function mergeKhsDetections(...groups){
   }
   return [...merged.values()];
 }
+// A transcript can repeat its year/term at page boundaries. Trust complete
+// text rows in this format instead of combining them with noisy OCR copies.
+function parseTermTranscript(text, firstSemester=1) {
+  if (!/MATA\s*KULIAH\s+SKS\s+NILAI/i.test(text)) return null;
+  const groups=new Map(), seen=new Set();
+  let origin, current;
+  for (let line of text.split(/\r?\n/)) {
+    line=line.trim().replace(/\s+/g,' ');
+    const term=line.match(/^(\d{4})\/(\d{4}) (Gasal|Ganjil|Genap)\b\s*/i);
+    if(term){
+      if(+term[2]!==+term[1]+1)return null;
+      const k=2*Number(term[1])+Number(/^genap$/i.test(term[3]));
+      if(origin===undefined)origin=k;
+      current=Number(firstSemester)+k-origin;
+      if(current<1||current>14)return null;
+      line=line.slice(term[0].length);
+    }
+    if(!current||!/^\d{1,3} \d{8,9} /.test(line))continue;
+    const row=line.match(/^(\d{1,3}) (\d{8,9}) (.+?) (10|[1-9])(?: ([A-E][+-]?))?$/i);
+    if(!row)return null;
+    if(!row[5])continue;
+    const g=normalizeGradeToken(row[5]);
+    if(!g)return null;
+    const key=[current,row[1],row[2]].join(':');
+    if(seen.has(key))continue;
+    seen.add(key);
+    if(!groups.has(current))groups.set(current,[]);
+    groups.get(current).push({code:row[2],name:row[3],sks:Number(row[4]),g,t:'W'});
+  }
+  if(origin===undefined)return null;
+  return {explicitSemester:true,semesters:Array.from(groups,([n,c])=>({n,c}))};
+}
 function parseKhsSemesterText(rawText,defaultSemester){
   let currentSemester=defaultSemester,hasSemesterHeadings=false;
   const groups=new Map();
@@ -722,6 +754,18 @@ async function detectKhsFile(file, semesterNumber = 1){
       return {semesters:parsed.semesters.length?parsed.semesters:[{n:semesterNumber,c:parseKhsText(data.text)}],explicitSemester:parsed.hasSemesterHeadings};
     }
     if ((file.type || '').includes('pdf') || (file.name || '').toLowerCase().endsWith('.pdf')) {
+      if (!window.pdfjsLib) throw new Error('PDF.js gagal dimuat. Periksa koneksi internet lalu muat ulang aplikasi.');
+      const pdfData = new Uint8Array(await file.arrayBuffer());
+      const pdf = await window.pdfjsLib.getDocument({ data: pdfData }).promise;
+      const pages=[],plain=[];
+      for(let i=1;i<=pdf.numPages;i++){
+        const page=await pdf.getPage(i);
+        pages.push(page);plain.push(await extractPdfPageText(page));
+      }
+      if(plain.every(t=>t.trim())){
+        const transcript=parseTermTranscript(plain.join('\n'),semesterNumber);
+        if(transcript)return transcript;
+      }
       let backendMatches=[];
       try {
         const formData = new FormData();
@@ -735,15 +779,12 @@ async function detectKhsFile(file, semesterNumber = 1){
         console.warn('Backend KHS parser unavailable; using browser PDF parsing.', backendError);
       }
 
-      if (!window.pdfjsLib) throw new Error('PDF.js gagal dimuat. Periksa koneksi internet lalu muat ulang aplikasi.');
-      const pdfData = new Uint8Array(await file.arrayBuffer());
-      const pdf = await window.pdfjsLib.getDocument({ data: pdfData }).promise;
       const structuredSemesters=[];
       const textPages=[],ocrPages=[];
       let currentSemester=semesterNumber,hasSemesterHeadings=false;
       for (let i = 1; i <= pdf.numPages; i++) {
-        const page = await pdf.getPage(i);
-        const text=await extractPdfPageText(page);
+        const page=pages[i-1];
+        const text=plain[i-1];
         textPages.push(text);
         const heading=text.match(/(?:^|\n)\s*(?:KHS\s+)?semester\s*(?:ke[- ]*)?[:#-]?\s*(1[0-4]|[1-9])\b/im);
         if(heading){currentSemester=Number(heading[1]);hasSemesterHeadings=true;}
