@@ -9,7 +9,7 @@
 5. Periksa hasil deteksi. Cocokkan nama mata kuliah, kode, semester, SKS, dan nilai. Baris ambigu, tidak dikenal, atau tidak sesuai semester harus diperiksa sebelum disimpan.
 6. Buka **Mata Kuliah** untuk melihat daftar nilai serta mata kuliah yang perlu ditinjau.
 7. Buka **Simulasi** untuk mengubah rencana SKS dan target IPS. Peluang lulus tepat waktu mengacu pada target 8 semester; peluang batas maksimum mengacu pada aturan masa studi yang diatur administrator.
-8. Buka **Lulu AI** untuk bertanya tentang KHS, IPK, SKS, prasyarat, atau simulasi. Hasil AI adalah bantuan analisis, bukan keputusan kelulusan resmi.
+8. Buka **Lulu AI** untuk bertanya tentang KHS, IPK, SKS, prasyarat, atau simulasi. Jika muncul tulisan **Jawaban lokal sementara**, aplikasi memakai aturan lokal dari data yang tersedia. Coba lagi saat layanan AI tersedia untuk memperoleh jawaban daring. Hasil AI adalah bantuan analisis, bukan keputusan kelulusan resmi.
 9. Pada **Riwayat**, tombol **Cetak / Simpan sebagai PDF** membuka dialog cetak browser. Pilih opsi **Save as PDF / Simpan sebagai PDF** untuk menyimpan dokumen.
 10. Tombol **Bagikan / Salin Ringkasan** memakai fitur berbagi perangkat bila tersedia atau menyalin ringkasan ke clipboard.
 

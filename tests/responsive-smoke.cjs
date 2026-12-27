@@ -51,6 +51,13 @@ async function main() {
     await page.goto('http://127.0.0.1:4173', { waitUntil: 'domcontentloaded' });
     await page.addScriptTag({ content: xlsxBrowserBundle });
     await page.waitForSelector('#auth input');
+    await page.click('#authSwitch');
+    await page.waitForSelector('#a_name');
+    await page.click('#authSwitch');
+    await page.getByRole('button', {name: 'Admin', exact: true}).click();
+    assert.equal(await page.locator('#authSwitch').count(), 0, 'Admin registration must not be offered.');
+    await page.getByRole('button', {name: 'Mahasiswa', exact: true}).click();
+    await page.waitForSelector('#authSwitch');
     const cleanDefaults = await page.evaluate(() => ({ semesterRows: seed().sems.length, guestButton: document.body.innerText.includes('Coba tanpa akun') }));
     assert.equal(cleanDefaults.semesterRows, 0, 'The first-run application state must not contain demo KHS records.');
     assert.equal(cleanDefaults.guestButton, false, 'The login/register screen must not offer sample guest access.');
