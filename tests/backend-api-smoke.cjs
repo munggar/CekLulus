@@ -99,6 +99,21 @@ async function main() {
     assert.equal(registration.data.data.sems.length, 0, 'New student accounts must not receive sample KHS records.');
     assert.equal(registration.data.user.guest, false);
     const studentToken = registration.data.token;
+    const fixture = require('node:fs').readFileSync(path.join(__dirname, 'fixtures', 'khs.pdf'));
+    async function uploadKhs(token, type = 'application/pdf') {
+      const formData = new FormData();
+      formData.append('file', new Blob([fixture], {type}), 'khs.pdf');
+      return request('/api/khs/parse', {method:'POST', token, formData});
+    }
+    assert.equal((await uploadKhs(undefined)).status, 401);
+    assert.equal((await uploadKhs(adminToken)).status, 403);
+    assert.equal((await uploadKhs(studentToken, 'text/plain')).status, 415);
+    const resultPdf = await uploadKhs(studentToken);
+    assert.equal(resultPdf.status, 200);
+    assert.deepEqual(resultPdf.data.detected.map(c => [c.name, c.sks, c.g]),
+      [['Kalkulus', 3, 'A'], ['Basis Data', 2, 'B+']]);
+    console.log('PDF OK: 401 anonymous, 403 admin, 415 MIME, 200 student with two expected rows.');
+
 
     const studentLogin = await request('/api/auth/login', {
       method: 'POST',

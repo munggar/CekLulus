@@ -206,7 +206,7 @@ app.use((req,res,next)=>{
  res.setHeader('Cross-Origin-Opener-Policy','same-origin');
  res.setHeader('Content-Security-Policy',[
   "default-src 'self'","base-uri 'self'","object-src 'none'","frame-ancestors 'none'","form-action 'self'",
-  "script-src 'self' 'unsafe-inline' https://cdn.tailwindcss.com https://cdn.jsdelivr.net https://cdn.sheetjs.com",
+  "script-src 'self' 'wasm-unsafe-eval' 'unsafe-inline' https://cdn.tailwindcss.com https://cdn.jsdelivr.net https://cdn.sheetjs.com",
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
   "font-src 'self' https://fonts.gstatic.com",
   "img-src 'self' data: blob:",
@@ -762,7 +762,7 @@ app.post('/api/khs/parse', authRequired, (req,res,next)=>{
   if(!req.file)return res.status(400).json({error:'Silakan upload file PDF KHS.'});
   if(req.file.mimetype!=='application/pdf')return res.status(415).json({error:'Format berkas tidak didukung. Unggah dokumen PDF.'});
   const dataBuffer=fs.readFileSync(req.file.path);
-  const pdfData=await pdf(dataBuffer);
+  const pdfData=await pdf(Uint8Array.from(dataBuffer));
   const detected=parseKhsText(pdfData.text||'');
   return res.json({
    detected,total:detected.length,

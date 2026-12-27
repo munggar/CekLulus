@@ -9,7 +9,7 @@
    ```
 
    Pada installer, pilih port `5432` dan tetapkan password untuk akun database `postgres`.
-2. Buka `server/.env`. Pada `DATABASE_URL`, ganti bagian password setelah `postgres:` dengan password yang baru dibuat di installer. File ini sudah diisi secret aplikasi. Atur `ADMIN_PASSWORD` ke password admin pilihan Anda (minimal 12 karakter); jangan membagikan atau commit file ini.
+2. Salin `server/.env.example` ke `server/.env`. Isi `DATABASE_URL` sesuai PostgreSQL lokal. Buat nilai acak baru minimal 32 karakter untuk `AUTH_TOKEN_SECRET`, lalu isi identitas admin dan sandi unik minimal 12 karakter. Biarkan `GROQ_API_KEY` kosong jika layanan Lulu belum dikonfigurasi. Jangan unggah berkas .env.
 3. Buat database kosong bernama `ceklulus` menggunakan SQL shell `psql`:
 
    ```sql
