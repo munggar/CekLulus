@@ -1,0 +1,1 @@
+module.exports = {content:['./index.html','./app.js'],theme:{extend:{colors:{p:'#002820',pc:'#163e35',s:'#f5fbf7',sl:'#eff5f1',sc:'#e9efec',sch:'#e4e9e6',ov:'#414846',se:'#39675a',sec:'#b9eada',er:'#ba1a1a',erc:'#ffdad6',ero:'#93000a',pf:'#c1ebde',ol:'#c0c8c4'},fontFamily:{j:['Plus Jakarta Sans','system-ui','sans-serif']}}}};

@@ -729,6 +729,7 @@ const appFiles = {
   '/': 'index.html',
   '/index.html': 'index.html',
   '/app.js': 'app.js',
+  '/utilities.css': 'utilities.css',
   '/style.css': 'style.css',
   '/manifest.json': 'manifest.json',
   '/icon.svg': 'icon.svg',
@@ -746,6 +747,7 @@ app.get('/api/health', (req, res) => {
   res.json({
     ok: true,
     service: 'ceklulus-ai-backend',
+    commit: /^[a-f0-9]{40}$/i.test(process.env.RENDER_GIT_COMMIT || '') ? process.env.RENDER_GIT_COMMIT : null,
     persistentDatabaseConfigured: Boolean(process.env.DATABASE_URL) && process.env.USE_PG_MEM === 'false',
     aiConfigured: Boolean(groq),
     authConfigured: Boolean(process.env.AUTH_TOKEN_SECRET && process.env.AUTH_TOKEN_SECRET.length >= 32),

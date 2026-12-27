@@ -660,7 +660,7 @@ async function ocrPdfPage(page){
   canvas.width=viewport.width;canvas.height=viewport.height;
   const ctx=canvas.getContext('2d');
   await page.render({canvasContext:ctx,viewport}).promise;
-  const result=await window.Tesseract.recognize(canvas,'eng+ind',{logger:()=>{}});
+  const result=await window.Tesseract.recognize(canvas,'eng+ind',{workerPath:'https://cdn.jsdelivr.net/npm/tesseract.js@7.0.0/dist/worker.min.js',corePath:'https://cdn.jsdelivr.net/npm/tesseract.js-core@7.0.0',logger:()=>{}});
   return result.data.text;
 }
 function mergeKhsDetections(...groups){
@@ -717,7 +717,7 @@ async function detectKhsFile(file, semesterNumber = 1){
   try {
     if ((file.type || '').startsWith('image/')) {
       if(!window.Tesseract)throw new Error('OCR tidak tersedia untuk membaca gambar.');
-      const { data } = await window.Tesseract.recognize(file, 'eng+ind', { logger: () => {} });
+      const { data } = await window.Tesseract.recognize(file,'eng+ind',{workerPath:'https://cdn.jsdelivr.net/npm/tesseract.js@7.0.0/dist/worker.min.js',corePath:'https://cdn.jsdelivr.net/npm/tesseract.js-core@7.0.0',logger:()=>{}});
       const parsed=parseKhsSemesterText(data.text,semesterNumber);
       return {semesters:parsed.semesters.length?parsed.semesters:[{n:semesterNumber,c:parseKhsText(data.text)}],explicitSemester:parsed.hasSemesterHeadings};
     }
