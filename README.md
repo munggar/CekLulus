@@ -9,7 +9,7 @@
    ```
 
    Pada installer, pilih port `5432` dan tetapkan password untuk akun database `postgres`.
-2. Buka `server/.env`. Pada `DATABASE_URL`, ganti bagian password setelah `postgres:` dengan password yang baru dibuat di installer. File ini sudah diisi secret aplikasi. Atur `ADMIN_PASSWORD` ke password admin pilihan Anda (minimal 12 karakter); jangan membagikan atau commit file ini.
+2. Salin `server/.env.example` ke `server/.env`. Isi `DATABASE_URL` sesuai PostgreSQL lokal. Buat nilai acak baru minimal 32 karakter untuk `AUTH_TOKEN_SECRET`, lalu isi identitas admin dan sandi unik minimal 12 karakter. Biarkan `GROQ_API_KEY` kosong jika layanan Lulu belum dikonfigurasi. Jangan unggah berkas .env.
 3. Buat database kosong bernama `ceklulus` menggunakan SQL shell `psql`:
 
    ```sql
@@ -62,3 +62,14 @@ Paket gratis cocok untuk uji coba atau proyek kecil, bukan layanan produksi deng
 Hosting menggunakan PostgreSQL di Neon. Pastikan `DATABASE_URL` menunjuk ke database Neon dan `USE_PG_MEM=false` pada Render agar kegagalan koneksi tidak diam-diam berpindah ke penyimpanan sementara. Jangan menaruh connection string, kata sandi admin, atau API key di GitHub.
 
 Database Neon CekLulus dibuat terpisah. Akun/data mahasiswa dari database atau penyimpanan sementara lama tidak otomatis berpindah ke database baru. Pulihkan melalui cadangan yang tersedia atau minta mahasiswa membuat akun kembali dan mengunggah KHS mereka. Jangan menganggap data lama sudah dimigrasikan tanpa proses impor yang diverifikasi.
+
+
+## Panduan pengguna dan dokumen Pertemuan 12
+
+- [Panduan pengguna mahasiswa dan admin](docs/PANDUAN_PENGGUNA.md)
+- [Rekap uji silang, matriks integrasi, ADKAR, dan batas Scoping Review](docs/RENCANA_INTEGRASI_P12.md)
+- [Scoping Review terarah CekLulus — 7 artikel terverifikasi](docs/SCOPING_REVIEW_CEKLULUS.md)
+- [Risk register](docs/RISK_REGISTER.md)
+- [Backlog prioritas](docs/BACKLOG_P12.md)
+- [Catatan perubahan dan hasil CI](docs/CATATAN_PERUBAHAN_P12.md)
+- Parser KHS bersama frontend/backend: `shared/khs-parser.js`
