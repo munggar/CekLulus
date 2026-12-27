@@ -33,3 +33,14 @@
 ## 4. Sesi dan privasi
 
 Token sesi disimpan sementara di `sessionStorage`, bukan `localStorage`, berlaku maksimal 8 jam, dan diverifikasi terhadap sesi aktif di database pada setiap rute yang dilindungi. Tombol Keluar mengirim permintaan pencabutan sesi ke backend lalu membersihkan token browser. Menutup tab atau membersihkan data sesi dapat mengharuskan pengguna masuk kembali. Jangan memakai perangkat umum tanpa logout. Aplikasi memerlukan layanan backend dan database aktif agar autentikasi serta data akun berfungsi. Percobaan login/pendaftaran dibatasi hingga 15 permintaan per 15 menit per endpoint/IP; batas ini dapat memengaruhi banyak pengguna yang berbagi satu alamat jaringan.
+
+## 5. Membaca hasil pencocokan kurikulum
+
+Buka **Mata Kuliah** setelah masuk. Cari nama, kode pada KHS, atau kode acuan. Saat kurikulum dimuat, aplikasi memeriksa ulang mata kuliah tersimpan. Periksa hasil yang sama pada pratinjau unggahan.
+
+- **Nama dan SKS cocok** menandai padanan berdasarkan judul unik dengan bobot yang sama, termasuk variasi ejaan. Kode acuan ditampilkan terpisah dari data asli.
+- **Kode cocok, semester berbeda** berarti mata kuliah dikenali. Riwayat mengikuti semester saat mata kuliah ditempuh.
+- **SKS berbeda** atau **Perlu konfirmasi prodi** menampilkan calon padanan untuk ditinjau. Aplikasi mempertahankan kredit asli. Calon padanan tidak otomatis memenuhi kewajiban mata kuliah dengan kode lain.
+- **Tanpa padanan aktif** berarti kode atau nama tidak tersedia dalam acuan. Mata kuliah tetap tercatat di KHS dan dihitung menurut aturan IPK. Mintalah tabel konversi resmi kepada program studi sebelum menyatakan dua mata kuliah setara.
+
+Pencocokan aplikasi membantu membaca transkrip. Keputusan pengakuan kredit tetap berada pada program studi.

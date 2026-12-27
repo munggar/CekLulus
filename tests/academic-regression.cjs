@@ -117,3 +117,47 @@ console.log('Academic regression tests passed: frontend/backend parser, repeated
   assert.equal(read('Semester 2\nKalkulus 3 A'),null);
   console.log('Term transcript passed: repeated headers, long codes, ungraded rows.');
 }
+
+// Curriculum versions may change spellings, weights and term placement.
+{
+  const rows = require('../server/data/curriculum-sti.json').courses;
+  const a = appSource.indexOf('function curriculumMatches(');
+  const b = appSource.indexOf('function assignKhsSemesters(', a);
+  const tag = vm.runInNewContext(appSource.slice(a,b)+';tagCourseWithCurriculum',
+    {CURRICULUM:rows,KHS_PARSER:khsParser});
+  for(const [name,code,sks,n,expected] of [
+    ['Akidah','03045003',2,2,'03045105'],
+    ['Ibadah Akhlak','03045006',2,3,'03045109'],
+    ['Muamalah','03045007',2,4,'03045106'],
+    ['Jaringan Komp. & Kom.Data','030450026',3,3,'03045026']
+  ]){
+    const input={name,code,sks,g:'B'};
+    const mapped=tag(input,n);
+    assert.equal(mapped.curriculumCode,expected);
+    assert.equal(mapped.curriculumStatus,'matched');
+    assert.equal(khsParser.resolvedCode(input,rows),expected);
+    for(const key in input)assert.equal(mapped[key],input[key]);
+  }
+  for(const [code,name,n,ref] of [['03045022','Bahasa Indonesia',1,2],['03045014','Bahasa Inggris',2,1]]){
+    const result=tag({code,name,sks:2},n);
+    assert.equal(result.curriculumStatus,'semester-mismatch');
+    assert.equal(result.curriculumSemester,ref);
+    assert.equal(result.curriculumCode,code);
+  }
+  for(const name of ['Kalkulus','Aljabar Linear']){
+    const result=tag({name,code:'LAMA',sks:2,curriculumCode:'03045101'},1);
+    assert.equal(result.curriculumStatus,'credits');
+    assert.equal(result.curriculumCode,undefined);
+    assert.equal(result.sks,2);
+  }
+  assert.equal(tag({name:'Pendidikan Agama Islam',sks:2},1).curriculumStatus,'subject');
+  for(const name of ['Pendidikan Pancasila','Pendidikan Kewarganegaraan',
+      'Pengantar Tekn. Digital & Elek','Prinsip Sistem & Tekn. Inform'])
+    assert.equal(tag({name,sks:2},1).curriculumStatus,'unmatched');
+  assert.equal(tag({code:'030450026',name:'Nama lain',sks:3},3).curriculumStatus,'unmatched');
+  assert.equal(khsParser.resolveCourse({name:'Akidah',sks:2},[]).matches.length,0);
+  assert.equal(khsParser.resolveCourse({name:'Akidah',sks:2},[
+    {code:'X',name:'Aqidah',sks:2},{code:'Y',name:'Akidah',sks:2}
+  ]).review,'ambiguous');
+  console.log('Course mapping regression passed: spelling, code format, credits, terms and ambiguous matches.');
+}

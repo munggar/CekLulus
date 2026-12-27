@@ -108,6 +108,9 @@ async function loadCurriculum(){
     const payload=await api('/api/curriculum');
     CURRICULUM=Array.isArray(payload.courses)?payload.courses:[];
     CURRICULUM_META=payload.meta||null;
+    if(USER && CURRICULUM.length && Array.isArray(st.sems)){
+      st.sems=st.sems.map(group=>({...group,c:(group.c||[]).map(c=>tagCourseWithCurriculum(c,group.n))}));
+    }
     if(USER)render();
   }catch(error){
     console.warn('Kurikulum belum dapat dimuat:',error.message);
@@ -121,19 +124,28 @@ function normalizeCourseKey(value){
     .replace(/[^a-z0-9]+/g,' ').trim().replace(/\s+/g,' ');
 }
 function curriculumMatches(course){
-  if(!CURRICULUM.length)return[];
-  const code=String(course?.curriculumCode||course?.code||'').trim();
-  if(code){
-    const byCode=CURRICULUM.filter(item=>String(item.code||'').trim()===code);
-    if(byCode.length)return byCode;
-  }
-  const key=normalizeCourseKey(course?.name);
-  if(!key)return[];
-  return CURRICULUM.filter(item=>normalizeCourseKey(item.name)===key);
+  return KHS_PARSER.resolveCourse(course,CURRICULUM).matches;
 }
-function tagCourseWithCurriculum(course,semester){
-  const matches=curriculumMatches(course);
-  if(!matches.length)return{...course,curriculumStatus:CURRICULUM.length?'unmatched':'not-configured'};
+function mappingLabel(c){
+  return ({matched:c.mappingMethod==='format'?'Kode jaringan dikenali':c.mappingMethod==='title'?'Nama dan SKS cocok':'Sesuai kurikulum',
+    'semester-mismatch':'Kode cocok, semester berbeda',credits:'SKS berbeda',subject:'Perlu konfirmasi prodi',
+    ambiguous:'Pencocokan ambigu',unmatched:'Tanpa padanan aktif'})[c.curriculumStatus]||'Belum dipetakan';
+}
+function mappingDetail(c){
+  if(!c.mappingNote)return '';
+  return '<div class="mt-1 text-xs text-ov break-words">'+escapeHTML(c.mappingNote)+'</div>';
+}
+function tagCourseWithCurriculum(original,semester){
+  const course={...original};
+  if(!course.code&&course.curriculumCode&&!course.mappingMethod)course.code=course.curriculumCode;
+  for(const k of Object.keys(course))if(k.startsWith('curriculum')||k==='mappingMethod'||k==='mappingNote')delete course[k];
+  const {matches,method,review,candidate}=KHS_PARSER.resolveCourse(course,CURRICULUM);
+  if(!matches.length){
+    const note=candidate
+      ? 'Calon padanan '+candidate.name+' ('+candidate.code+', '+candidate.sks+' SKS). SKS asli tetap dipakai. Konfirmasikan kesetaraan ke prodi.'
+      : CURRICULUM.length?'Kode dan nama belum memiliki padanan unik. Kredit KHS tetap tercatat.':'';
+    return {...course,curriculumStatus:review||(CURRICULUM.length?'unmatched':'not-configured'),mappingNote:note};
+  }
   const selected=matches.find(item=>Number(item.semester)===Number(semester))||
     matches.find(item=>allowedSemesterFromCourse(course,[item],semester)===Number(semester))||
     (matches.length===1?matches[0]:null);
@@ -142,7 +154,10 @@ function tagCourseWithCurriculum(course,semester){
   const status=!selected?'ambiguous':selectedSemester===Number(semester)||allowedSemester===Number(semester)?'matched':'semester-mismatch';
   return{
     ...course,
-    curriculumCode:selected?.code||course.curriculumCode||'',
+    mappingMethod:method,
+    mappingNote:selected&&(method!=='code'||selectedSemester!==Number(semester))
+      ? 'Acuan '+selected.name+' ('+selected.code+'), semester '+selectedSemester+'. Data asli KHS dipertahankan.' : '',
+    curriculumCode:selected?.code||'',
     curriculumSemester:selectedSemester,
     curriculumCategory:selected?.category||'',
     curriculumPrerequisite:selected?.prerequisite||'',
@@ -219,8 +234,7 @@ function curriculumAnalysis(history=semesters(),angkatan=USER?.angkatan){
   const courses=orderedHistory.flatMap(group=>(group.c||[]).map(course=>({...course,semester:Number(group.n)||0})));
   const bestByKey=new Map();
   for(const course of courses){
-    const candidates=curriculumMatches(course);
-    const key=String(course.curriculumCode||course.code||(candidates.length===1?candidates[0]?.code:normalizeCourseKey(course.name)));
+    const key=KHS_PARSER.resolvedCode(course,CURRICULUM)||normalizeCourseKey(course.name);
     if(!key)continue;
     const grade=G[course.g]??-1;
     const prior=bestByKey.get(key);
@@ -244,8 +258,7 @@ function curriculumAnalysis(history=semesters(),angkatan=USER?.angkatan){
   const creditRecords=new Map();
   for(const course of courses){
     if((G[course.g]??-1)<1)continue;
-    const candidates=curriculumMatches(course);
-    const key=String(course.curriculumCode||course.code||(candidates.length===1?candidates[0]?.code:normalizeCourseKey(course.name)));
+    const key=KHS_PARSER.resolvedCode(course,CURRICULUM)||normalizeCourseKey(course.name);
     if(!key)continue;
     const prior=creditRecords.get(key);
     if(!prior||(G[course.g]??-1)>(G[prior.g]??-1))creditRecords.set(key,course);
@@ -324,7 +337,7 @@ function vRingkasan(){
  <div class="bg-sc rounded-2xl p-4 mt-4 flex items-center gap-3 text-sm"><div class="w-10 h-10 rounded-full bg-sec grid place-items-center shrink-0">${ic('smart_toy')}</div><div class="flex-1">"KHS Semester ${n} sudah diverifikasi. ${failed[0]?'Butuh konsultasi perbaikan nilai '+escapeHTML(failed[0].name)+'?':'Mau rencanakan semester depan?'}"</div><button onclick="ask('Tips perbaiki nilai D')" class="bg-sec text-p font-bold rounded-lg px-3 py-1.5">Tanya</button></div>`}
 function vMatkul(){
  const n=latestSem(),r=risky(),academic=curriculumAnalysis(semesters(),USER?.angkatan),all=semesters().flatMap(s=>s.c.map(c=>({...c,n:s.n}))),best=bestCourseAttempts(),fixCourses=best.filter(c=>(G[c.g]??-1)<2.5);
- let L=(filter==='fix'?fixCourses:all).filter(c=>(filter==='all'||(filter==='now'&&c.n===n)||filter==='fix')&&(c.name.toLowerCase().includes(q.toLowerCase())));
+ let L=(filter==='fix'?fixCourses:all).filter(c=>(filter==='all'||(filter==='now'&&c.n===n)||filter==='fix')&&([c.name,c.code,c.curriculumCode,c.mappingNote].some(v=>String(v||'').toLowerCase().includes(q.toLowerCase()))));
  const grp=[...new Set(L.map(c=>c.n))].sort((a,b)=>b-a),tot=agg().sks,W=best.filter(c=>c.t==='W').reduce((a,c)=>a+Number(c.sks||0),0),Pp=tot-W;
  const ch=(k,t,c)=>`<button onclick="filter='${k}';render()" class="shrink-0 rounded-full px-4 py-2 text-sm font-semibold ${filter===k?'bg-p text-white':'bg-sc'}">${t} <span class="text-xs opacity-70">${c}</span></button>`;
  return`<div class="bg-white rounded-2xl px-4 py-3 flex items-center gap-2 shadow-sm mt-2">${ic('search')}<input id="q" value="${escapeHTML(q)}" oninput="q=this.value;render(true)" placeholder="Cari nama atau kode mata kuliah..." class="flex-1 outline-none text-sm bg-transparent"></div>
@@ -333,7 +346,7 @@ function vMatkul(){
  ${r.map(c=>`<div class="bg-white rounded-2xl p-3 mt-3 text-sm"><div class="flex justify-between items-center"><b>${escapeHTML(c.name)}</b>${chip('Nilai '+escapeHTML(c.g),'bg-erc text-ero')}</div><p class="text-ov mt-1.5">${G[c.g]<1.5?'Bisa menjadi prasyarat Skripsi/TA. Ambil SP atau ulangi di Semester '+(n+1)+'.':'Disarankan perbaikan untuk mengangkat IPK kumulatif.'} Naik ke B+ = <b>+${f((3.25-G[c.g])*c.sks/(agg().sks))}</b> IPK.</p></div>`).join('')}</div>`:''}
  ${academic?.missing?.length?`<section class="mt-4 rounded-3xl border border-[#ead9b9] bg-[#fffaf0] p-4"><div class="flex flex-wrap items-start justify-between gap-2"><div><b class="text-base text-[#6f4a13]">Mata kuliah wajib belum tuntas</b><p class="mt-1 text-xs leading-5 text-[#875b16]">Daftar ini dibandingkan dengan kurikulum Excel yang diimpor admin.</p></div><span class="rounded-full bg-[#fff0d9] px-2.5 py-1 text-[10px] font-bold text-[#875b16]">${academic.missing.length} BELUM TUNTAS</span></div><div class="mt-3 space-y-2">${academic.missing.slice(0,8).map(item=>`<div class="flex min-w-0 flex-wrap items-start justify-between gap-2 rounded-xl bg-white p-3 text-xs"><div class="min-w-0"><b class="block break-words text-p">${escapeHTML(item.name)}</b><span class="text-ov">${escapeHTML(item.code)} · ${item.sks} SKS · Semester acuan ${item.semester}</span></div><span class="shrink-0 font-bold text-ero">${item.status}</span></div>`).join('')}${academic.missing.length>8?`<p class="text-xs text-ov">Dan ${academic.missing.length-8} mata kuliah lainnya.</p>`:''}</div></section>`:''}
  ${grp.map(g=>`<div class="flex justify-between items-center mt-6 mb-2"><div class="font-bold text-lg">Semester ${g} ${g===n?chip('Terbaru','bg-sec text-p ml-1'):''}</div><div class="text-xs text-ov">${sem(semesterAt(g)).sks} SKS</div></div>
- ${L.filter(c=>c.n===g).map(c=>`<div class="bg-white rounded-2xl p-4 mb-2.5 shadow-sm flex items-center justify-between gap-2"><div class="min-w-0"><div class="break-words font-bold">${escapeHTML(c.name)}</div><div class="mt-1 text-xs text-ov">${c.sks} SKS • ${c.t==='W'?'Wajib':'Pilihan'}</div>${c.curriculumCategory?`<div class="mt-1 text-[10px] text-ov">${escapeHTML(c.curriculumCategory)}</div>`:''}${c.curriculumStatus?`<div class="mt-2">${chip(c.curriculumStatus==='matched'?'Sesuai kurikulum':c.curriculumStatus==='semester-mismatch'?'Semester berbeda':c.curriculumStatus==='ambiguous'?'Pencocokan ambigu':'Belum dipetakan',c.curriculumStatus==='matched'?'bg-sec text-se':'bg-[#fff0d9] text-[#875b16]')}</div>`:''}${c.curriculumPrerequisite&&!/^tidak ada$/i.test(c.curriculumPrerequisite)?`<div class="mt-2 break-words text-[10px] leading-4 text-ov">Prasyarat: ${escapeHTML(c.curriculumPrerequisite)}</div>`:''}</div><div class="text-right shrink-0"><div class="font-bold">${c.g} <span class="text-xs font-normal text-ov">(${f(G[c.g])})</span></div>${chip(G[c.g]<2?'Perlu Perbaikan':G[c.g]>=3.5?'Lulus':G[c.g]>=3?'Aman':'Cukup',gcol(c.g))}</div></div>`).join('')}`).join('')||'<p class="text-center text-ov mt-10">Tidak ada mata kuliah ditemukan.</p>'}
+ ${L.filter(c=>c.n===g).map(c=>`<div class="bg-white rounded-2xl p-4 mb-2.5 shadow-sm flex items-center justify-between gap-2"><div class="min-w-0"><div class="break-words font-bold">${escapeHTML(c.name)}</div><div class="mt-1 text-xs text-ov">${c.sks} SKS • ${c.t==='W'?'Wajib':'Pilihan'}</div>${c.curriculumCategory?`<div class="mt-1 text-[10px] text-ov">${escapeHTML(c.curriculumCategory)}</div>`:''}${c.curriculumStatus?`<div class="mt-2">${chip(mappingLabel(c),c.curriculumStatus==='matched'?'bg-sec text-se':'bg-[#fff0d9] text-[#875b16]')}</div>`:''} ${mappingDetail(c)}${c.curriculumPrerequisite&&!/^tidak ada$/i.test(c.curriculumPrerequisite)?`<div class="mt-2 break-words text-[10px] leading-4 text-ov">Prasyarat: ${escapeHTML(c.curriculumPrerequisite)}</div>`:''}</div><div class="text-right shrink-0"><div class="font-bold">${c.g} <span class="text-xs font-normal text-ov">(${f(G[c.g])})</span></div>${chip(G[c.g]<2?'Perlu Perbaikan':G[c.g]>=3.5?'Lulus':G[c.g]>=3?'Aman':'Cukup',gcol(c.g))}</div></div>`).join('')}`).join('')||'<p class="text-center text-ov mt-10">Tidak ada mata kuliah ditemukan.</p>'}
  <div class="bg-sc rounded-3xl p-5 mt-6"><div class="flex justify-between items-center"><div class="font-bold text-lg">${ic('leaderboard')} Rekapitulasi SKS Kelulusan</div>${chip('Target: '+CFG.total+' SKS','bg-p text-white')}</div>
  <div class="h-3 rounded-full bg-sec mt-4"><div class="h-full rounded-full bg-p" style="width:${Math.min(100,tot/CFG.total*100)}%"></div></div><div class="text-xs mt-2 text-ov">Progres: <b>${tot} / ${CFG.total} SKS</b> (${Math.round(tot/CFG.total*100)}%)</div>
  <div class="grid grid-cols-2 gap-3 mt-3"><div class="bg-white rounded-xl p-3"><div class="text-[10px] font-bold text-ov">SKS WAJIB</div><div class="text-2xl font-extrabold">${W}</div></div><div class="bg-white rounded-xl p-3"><div class="text-[10px] font-bold text-ov">SKS PILIHAN</div><div class="text-2xl font-extrabold text-se">${Pp}</div></div></div>
@@ -541,7 +554,7 @@ function vRiwayat(){
  <div class="flex justify-between mt-6 mb-2"><b class="text-lg">Daftar Semester</b><span class="text-[11px] font-bold text-se">TERBARU KE LAMA</span></div>
  ${[...history].reverse().map(s=>{const m=sem(s),bad=s.c.filter(c=>G[c.g]<2),o=open===s.n;
  return`<div class="bg-white rounded-3xl p-4 mb-3 shadow-sm"><button class="w-full flex items-center gap-3 text-left" onclick="open=${o?0:s.n};render()"><div class="w-11 h-11 rounded-xl grid place-items-center font-bold text-sm ${bad.length?'bg-erc text-ero':o?'bg-sec text-p':'bg-sc'}">S${s.n}</div><div class="flex-1"><b class="text-lg">Semester ${s.n}</b> <small class="text-ov">(${term(s.n)})</small><div class="text-sm"><b>IPS ${f(m.ips)}</b> • ${m.sks} SKS</div>${bad.length?chip('⚠ Ada nilai '+bad[0].g+' ('+bad[0].name+')','bg-erc text-ero'):chip(s.n===n?'✓ TERSIMPAN':'✓ TERSIMPAN','bg-sec text-se')}</div>${ic(o?'expand_less':'expand_more')}</button>
- ${o?`<div class="mt-4 text-[10px] font-bold tracking-wider text-ov">RINCIAN MATA KULIAH & NILAI</div>${s.c.map(c=>`<div class="bg-sl rounded-xl p-3 mt-2 flex justify-between items-center"><div class="min-w-0 text-sm"><b class="break-words">${escapeHTML(c.name)}</b><div class="text-xs text-ov">${c.sks} SKS • ${c.t==='W'?'Wajib':'Pilihan'}${c.curriculumCode?' · '+escapeHTML(c.curriculumCode):''}</div>${c.curriculumPrerequisite&&!/^tidak ada$/i.test(c.curriculumPrerequisite)?`<div class="mt-1 break-words text-[10px] text-ov">Prasyarat: ${escapeHTML(c.curriculumPrerequisite)}</div>`:''}</div><span class="font-bold rounded-lg px-3 py-1.5 ${gcol(c.g)}">${c.g}</span></div>`).join('')}
+ ${o?`<div class="mt-4 text-[10px] font-bold tracking-wider text-ov">RINCIAN MATA KULIAH & NILAI</div>${s.c.map(c=>`<div class="bg-sl rounded-xl p-3 mt-2 flex justify-between items-center"><div class="min-w-0 text-sm"><b class="break-words">${escapeHTML(c.name)}</b><div class="text-xs text-ov">${c.sks} SKS • ${c.t==='W'?'Wajib':'Pilihan'}${c.code||c.curriculumCode?' · '+escapeHTML(c.code||c.curriculumCode):''}</div> ${mappingDetail(c)}${c.curriculumPrerequisite&&!/^tidak ada$/i.test(c.curriculumPrerequisite)?`<div class="mt-1 break-words text-[10px] text-ov">Prasyarat: ${escapeHTML(c.curriculumPrerequisite)}</div>`:''}</div><span class="font-bold rounded-lg px-3 py-1.5 ${gcol(c.g)}">${c.g}</span></div>`).join('')}
  ${bad.length?`<div class="bg-erc text-ero rounded-xl p-3 mt-3 text-xs"><b>Catatan Perbaikan Studi</b><br>${bad.map(c=>escapeHTML(c.name)+' ('+c.sks+' SKS)').join(', ')} direkomendasikan diambil ulang di SP/semester berikutnya.</div>`:''}
  <div class="flex justify-end gap-2 mt-3"><button onclick="upModal(${s.n})" class="bg-sc rounded-xl px-4 py-2 text-sm font-semibold">${ic('edit')} Ubah</button></div>`:''}</div>`}).join('')}
  <div class="text-[10px] font-bold tracking-wider text-ov mt-6 mb-2">EKSPOR & KOLABORASI AKADEMIK</div>
@@ -564,7 +577,7 @@ function drawUp(n){
   const courses=multi?groups.flatMap(group=>group.c||[]):singleGroup?.c||[];
   const matched=courses.filter(course=>course.curriculumStatus==='matched').length;
   const mismatched=courses.filter(course=>course.curriculumStatus==='semester-mismatch').length;
-  const ambiguous=courses.filter(course=>course.curriculumStatus==='ambiguous').length;
+  const ambiguous=courses.filter(course=>['ambiguous','credits','subject'].includes(course.curriculumStatus)).length;
   const unmatched=courses.filter(course=>!course.curriculumStatus||['unmatched','not-configured'].includes(course.curriculumStatus)).length;
   const courseCard=course=>{
     const status=course.curriculumStatus;
@@ -574,8 +587,8 @@ function drawUp(n){
       :['Tidak ditemukan di Excel','bg-erc text-ero'];
     return `<div class="rounded-xl bg-white p-3 text-sm">
       <div class="flex flex-wrap items-start justify-between gap-2"><b class="min-w-0 break-words">${escapeHTML(course.name)}</b><span class="shrink-0 rounded-lg px-2 py-1 font-bold ${gcol(course.g)}">${escapeHTML(course.g)}</span></div>
-      <div class="mt-1 text-xs text-ov">${course.sks} SKS · ${course.curriculumCode||course.code?'Kode '+escapeHTML(course.curriculumCode||course.code):'Kode tidak terbaca'} · ${escapeHTML(course.curriculumCategory||'Kategori belum dipetakan')}</div>
-      <div class="mt-2 inline-flex max-w-full rounded-full px-2.5 py-1 text-[10px] font-bold ${state[1]}">${state[0]}</div>
+      <div class="mt-1 text-xs text-ov">${course.sks} SKS · ${course.code||course.curriculumCode?'Kode '+escapeHTML(course.code||course.curriculumCode):'Kode tidak terbaca'} · ${escapeHTML(course.curriculumCategory||'Kategori belum dipetakan')}</div>
+      <div class="mt-2 inline-flex max-w-full rounded-full px-2.5 py-1 text-[10px] font-bold ${state[1]}">${mappingLabel(course)}</div>${mappingDetail(course)}
       ${course.curriculumSemester?`<div class="mt-1 text-[10px] text-ov">Semester acuan Excel: ${course.curriculumSemester}</div>`:''}
       ${course.curriculumPrerequisite&&!/^tidak ada$/i.test(course.curriculumPrerequisite)?`<div class="mt-2 break-words text-[11px] leading-4 text-ov">Prasyarat acuan: ${escapeHTML(course.curriculumPrerequisite)}</div>`:''}
     </div>`;
@@ -593,8 +606,8 @@ function drawUp(n){
     ${CURRICULUM.length?`<div class="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
       <div class="rounded-xl bg-white p-3"><div class="text-[10px] text-ov">COCOK</div><b class="text-xl text-se">${matched}</b></div>
       <div class="rounded-xl bg-white p-3"><div class="text-[10px] text-ov">SEMESTER BEDA</div><b class="text-xl text-[#875b16]">${mismatched}</b></div>
-      <div class="rounded-xl bg-white p-3"><div class="text-[10px] text-ov">AMBIGU</div><b class="text-xl text-[#875b16]">${ambiguous}</b></div>
-      <div class="rounded-xl bg-white p-3"><div class="text-[10px] text-ov">TIDAK COCOK</div><b class="text-xl text-ero">${unmatched}</b></div>
+      <div class="rounded-xl bg-white p-3"><div class="text-[10px] text-ov">PERLU TINJAUAN</div><b class="text-xl text-[#875b16]">${ambiguous}</b></div>
+      <div class="rounded-xl bg-white p-3"><div class="text-[10px] text-ov">TANPA PADANAN</div><b class="text-xl text-ero">${unmatched}</b></div>
     </div>`:''}
     ${multi?groups.map((group,index)=>`<section class="mt-4"><div class="mb-2 flex flex-wrap items-center justify-between gap-2"><label class="flex items-center gap-2 text-sm font-bold">Semester <input id="u_n_group_${index}" type="number" min="1" max="14" value="${group.n}" class="w-20 rounded-lg border border-ol bg-white px-2 py-1 font-normal"></label><span class="text-[10px] text-ov">${group.c.length} mata kuliah · ${group.semesterSource==='curriculum-match'?'hasil pencocokan Excel':'perlu diperiksa'}</span></div><div class="space-y-2">${group.c.map(courseCard).join('')}</div></section>`).join(''):courses.length?`<div class="mt-3 space-y-2">${courses.map(courseCard).join('')}</div>`:'<p class="mt-2 text-xs text-ov">Belum ada data terbaca. Pilih dokumen KHS untuk memulai.</p>'}
   </div>
@@ -889,7 +902,7 @@ async function saveKHS(){
   const analysis=curriculumAnalysis(semesters(),USER?.angkatan);
   const savedCourses=groups.reduce((sum,group)=>sum+group.c.length,0);
   const mapped=groups.reduce((sum,group)=>sum+group.c.filter(course=>course.curriculumStatus==='matched').length,0);
-  const review=groups.reduce((sum,group)=>sum+group.c.filter(course=>['semester-mismatch','ambiguous','unmatched'].includes(course.curriculumStatus)).length,0);
+  const review=groups.reduce((sum,group)=>sum+group.c.filter(course=>['semester-mismatch','ambiguous','unmatched','credits','subject'].includes(course.curriculumStatus)).length,0);
   const message=analysis
     ? `KHS berhasil disimpan dan dianalisis. ${savedCourses} mata kuliah diproses; ${mapped} cocok dengan kurikulum dan ${review} perlu ditinjau. IPK ${f(analysis.ipk)}, total ${analysis.totalSks} SKS. ${analysis.estimatedTerm?'Dengan angkatan '+USER?.angkatan+', estimasi lulus: '+analysis.estimatedTerm+'.':'Estimasi sisa studi sekitar semester '+analysis.estimatedSemester+'. Isi tahun angkatan untuk melihat tahun akademik.'} ${analysis.missing.length} mata kuliah wajib belum tuntas teridentifikasi dan ${analysis.atRisk.length} nilai berada di bawah C.`
     : `KHS berhasil disimpan. IPK ${f(agg().ipk)}, total ${agg().sks} SKS. Admin belum mengaktifkan kurikulum Excel, jadi analisis prasyarat dan estimasi berdasarkan mata kuliah wajib belum tersedia.`;
