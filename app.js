@@ -660,7 +660,7 @@ async function ocrPdfPage(page){
   canvas.width=viewport.width;canvas.height=viewport.height;
   const ctx=canvas.getContext('2d');
   await page.render({canvasContext:ctx,viewport}).promise;
-  const result=await window.Tesseract.recognize(canvas,'eng+ind',{logger:()=>{}});
+  const result=await window.Tesseract.recognize(canvas,'eng+ind',{workerPath:'https://cdn.jsdelivr.net/npm/tesseract.js@7.0.0/dist/worker.min.js',corePath:'https://cdn.jsdelivr.net/npm/tesseract.js-core@7.0.0',logger:()=>{}});
   return result.data.text;
 }
 function mergeKhsDetections(...groups){
@@ -717,7 +717,7 @@ async function detectKhsFile(file, semesterNumber = 1){
   try {
     if ((file.type || '').startsWith('image/')) {
       if(!window.Tesseract)throw new Error('OCR tidak tersedia untuk membaca gambar.');
-      const { data } = await window.Tesseract.recognize(file, 'eng+ind', { logger: () => {} });
+      const { data } = await window.Tesseract.recognize(file,'eng+ind',{workerPath:'https://cdn.jsdelivr.net/npm/tesseract.js@7.0.0/dist/worker.min.js',corePath:'https://cdn.jsdelivr.net/npm/tesseract.js-core@7.0.0',logger:()=>{}});
       const parsed=parseKhsSemesterText(data.text,semesterNumber);
       return {semesters:parsed.semesters.length?parsed.semesters:[{n:semesterNumber,c:parseKhsText(data.text)}],explicitSemester:parsed.hasSemesterHeadings};
     }
@@ -1146,6 +1146,7 @@ function vAuth(){const reg=mode==='register',inp=(id,ic_,ph,t='text',x='')=>`<la
  ${!reg?`<div class="flex justify-between items-center mt-4 text-sm"><span class="text-xs text-ov">Sesi hanya aktif sementara di tab browser ini.</span><button onclick="forgot()" class="font-semibold text-se">Lupa sandi?</button></div>`:''}
  <button onclick="doAuth()" class="w-full mt-5 bg-p text-white rounded-2xl py-4 font-bold shadow-lg">${reg?'Daftar & Mulai':'Masuk'} ${ic('arrow_forward')}</button>
  
+ ${role==='student'?`<button type="button" id="authSwitch" onclick="mode='${reg?'login':'register'}';authErr='';render()" class="w-full mt-4 py-3 rounded-2xl text-sm font-bold text-p bg-sc">${reg?'Kembali ke Masuk':'Daftar'}</button>`:''}
  <p class="text-center text-xs text-ov mt-6">${ic('verified_user').replace('class="ms"','class="ms" style="font-size:16px"')} Data akun dan akademik tersimpan aman di PostgreSQL.</p></div></div>`}
 async function migrateLegacyAccount(id,password){
  let oldUsers=[];
