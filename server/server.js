@@ -10,7 +10,7 @@ const OpenAI = require('openai');
 const dotenv = require('dotenv');
 const { Pool } = require('pg');
 const { newDb } = require('pg-mem');
-const { normalizeGradeToken, normalizeKhsName, parseKhsText } = require('../shared/khs-parser');
+const { normalizeGradeToken, normalizeKhsName, parseKhsText, resolvedCode } = require('../shared/khs-parser');
 
 dotenv.config();
 
@@ -817,7 +817,7 @@ app.post('/api/ai/chat', authRequired, async (req, res) => {
           semester: Number(group.n) || null,
           courses: (Array.isArray(group.c) ? group.c : []).map(course => ({
             name: String(course.name || ''),
-            code: String(course.curriculumCode || course.code || ''),
+            code: resolvedCode(course, curriculum.courses),
             sks: Number(course.sks) || 0,
             grade: String(course.g || ''),
             curriculumStatus: course.curriculumStatus || 'unknown',

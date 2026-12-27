@@ -80,5 +80,45 @@
     return unique;
   }
 
-  return Object.freeze({ normalizeGradeToken, normalizeKhsName, parseKhsText });
+  // Compare spellings, not academic equivalence. Never invent a curriculum row.
+  function titleKey(value) {
+    return String(value || '').normalize('NFKD').toLowerCase()
+      .replace(/[’'‘]/g, '').replace(/&/g, ' dan ')
+      .replace(/[^a-z0-9]+/g, ' ').trim()
+      .replace(/\baqidah\b/g, 'akidah').replace(/\bakhlaq\b/g, 'akhlak')
+      .replace(/\blinier\b/g, 'linear');
+  }
+  function resolveCourse(course, rows) {
+    const list=Array.isArray(rows)?rows:[];
+    const code=String(course.code || course.curriculumCode || '').trim();
+    const name=titleKey(course.name);
+    const direct=code ? list.filter(row=>String(row.code).trim()===code) : [];
+    let matches=direct, method='code';
+    if (!matches.length) {
+      method='title';
+      matches=name ? list.filter(row=>titleKey(row.name)===name) : [];
+      if (!matches.length && code==='030450026' &&
+          /^jaringan (komp|komputer) dan (kom|komunikasi) data$/.test(name)) {
+        method='format';
+        matches=list.filter(row=>String(row.code)==='03045026' &&
+          titleKey(row.name)==='jaringan komputer dan komunikasi data');
+      }
+      if (!matches.length && name==='pendidikan agama islam') {
+        const possible=list.filter(row=>titleKey(row.name)==='pendidikan agama');
+        if(possible.length===1)return {matches:[],review:'subject',candidate:possible[0]};
+      }
+    }
+    if (!matches.length) return {matches:[]};
+    if (new Set(matches.map(row=>String(row.code))).size>1)
+      return {matches:[],review:'ambiguous'};
+    const compatible=matches.filter(row=>!Number(course.sks)||Number(course.sks)===Number(row.sks));
+    if (!compatible.length)return {matches:[],review:'credits',candidate:matches[0]};
+    return {matches:compatible,method};
+  }
+
+  function resolvedCode(course, rows) {
+    const result=resolveCourse(course,rows);
+    return String(result.matches[0]?.code || course.code || course.curriculumCode || '').trim();
+  }
+  return Object.freeze({ resolveCourse, resolvedCode, normalizeGradeToken, normalizeKhsName, parseKhsText });
 });
