@@ -99,3 +99,21 @@ assert.match(appSource, /sessionStorage\.setItem\('ceklulus_token'/);
 assert.match(workerSource, /ceklulus-v11/);
 assert.match(workerSource, /fetch\(request\)/);
 console.log('Academic regression tests passed: frontend/backend parser, repeated-course GPA, security and cache guards.');
+
+{
+  const start=appSource.indexOf('function parseTermTranscript');
+  const end=appSource.indexOf('function parseKhsSemesterText',start);
+  const read=vm.runInNewContext(appSource.slice(start,end)+';parseTermTranscript',{normalizeGradeToken:khsParser.normalizeGradeToken});
+  const parsed=read([
+    'NO MATAKULIAH SKS NILAI',
+    '2021/2022 Gasal 1 01010101 Mata Kuliah A 3 B',
+    '2021/2022 Genap 2 012345678 Mata Kuliah B 1 A',
+    '2021/2022 Genap 3 01010103 Mata Kuliah C 3 C',
+    '2022/2023 Gasal 4 01010104 Tanpa Nilai 2'
+  ].join('\n'));
+  assert.equal(parsed.semesters.length,2);
+  assert.equal(parsed.semesters[1].c.length,2);
+  assert.equal(parsed.semesters[1].c[0].code,'012345678');
+  assert.equal(read('Semester 2\nKalkulus 3 A'),null);
+  console.log('Term transcript passed: repeated headers, long codes, ungraded rows.');
+}
